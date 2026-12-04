@@ -218,6 +218,35 @@ async function main() {
     assert.strictEqual(r.status, 400);
   });
 
+  await t('perMinute=0 表示不按分钟设闸（连发 5 次都不该 429）', async () => {
+    const pZ = await freePort();
+    const srvZ = startServer(pZ, {
+      ZIPING_AI_KEY: 'sk-test-key-abcdefghijklmn',
+      ZIPING_AI_BASE: `http://127.0.0.1:${up.port}/v1`,
+      ZIPING_AI_MODEL: 'test-model',
+      ZIPING_AI_PERMIN: '0',
+      ZIPING_AI_DAILY: '200',
+      ZIPING_AI_FILE: path.join(os.tmpdir(), 'zp-ai-none.json'),
+    });
+    try {
+      await waitReady(pZ);
+      const st = await (await fetch(`http://127.0.0.1:${pZ}/api/ai/status`)).json();
+      assert.strictEqual(st.limits.perMinute, null, '状态里应报 null 而不是 0');
+      assert.strictEqual(st.limits.daily, 200, '每天总额度不受影响');
+      for (let i = 0; i < 5; i++) {
+        const r = await fetch(`http://127.0.0.1:${pZ}/api/ai/chat`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ messages: [{ role: 'user', content: '连发第' + (i + 1) + '次' }] }),
+        });
+        assert.strictEqual(r.status, 200, `第 ${i + 1} 次不该被限流，实际 ${r.status}`);
+        await r.text();
+      }
+    } finally {
+      srvZ.kill();
+    }
+  });
+
   await t('上游报错时密钥被打码后再回传', async () => {
     const pC = await freePort();
     const srvC = startServer(pC, {

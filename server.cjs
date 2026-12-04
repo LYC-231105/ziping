@@ -175,7 +175,9 @@ function takeRate(ip) {
     rec.day = day;
     rec.dayCount = 0;
   }
-  if (rec.minCount >= cfg.perMinute) {
+  /* perMinute <= 0 表示不按分钟设闸，只留每天的总额度。
+     注意不能用 0 当「不限」的旧写法（旧代码 0 >= 0 会把请求全拒）。 */
+  if (cfg.perMinute > 0 && rec.minCount >= cfg.perMinute) {
     return { ok: false, status: 429, error: `请求太频繁：每分钟最多 ${cfg.perMinute} 次，稍等一会儿再问。` };
   }
   if (rec.dayCount >= cfg.dailyLimit) {
@@ -183,7 +185,10 @@ function takeRate(ip) {
   }
   rec.minCount += 1;
   rec.dayCount += 1;
-  return { ok: true, left: { minute: cfg.perMinute - rec.minCount, day: cfg.dailyLimit - rec.dayCount } };
+  return {
+    ok: true,
+    left: { minute: cfg.perMinute > 0 ? cfg.perMinute - rec.minCount : null, day: cfg.dailyLimit - rec.dayCount },
+  };
 }
 
 /* ---------- 访问口令 ----------
@@ -313,7 +318,7 @@ async function aiStatus(res) {
     options: cfg.usable.map((o) => ({ id: o.id, label: o.label })),
     defaultModel: cfg.defaultModel,
     needsToken: Boolean(cfg.shareToken),
-    limits: { perMinute: cfg.perMinute, daily: cfg.dailyLimit },
+    limits: { perMinute: cfg.perMinute > 0 ? cfg.perMinute : null, daily: cfg.dailyLimit },
     hint: cfg.configured
       ? '本站已托管模型，直接提问即可，无需填写密钥。'
       : '服务端尚未配置密钥，可在「接口设置」里填你自己的。',

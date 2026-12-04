@@ -177,7 +177,11 @@
   function quotaLine() {
     const lim = S.status && S.status.limits;
     if (!hosted() || !lim) return '';
-    return `<span class="ai-quota">每人每分钟 ${lim.perMinute} 次 · 每天 ${lim.daily} 次</span>`;
+    // perMinute 为 null 时服务端不按分钟设闸，只在每天总额度上收口
+    const txt = lim.perMinute
+      ? `每人每分钟 ${lim.perMinute} 次 · 每天 ${lim.daily} 次`
+      : `每天 ${lim.daily} 次 · 每分钟不限次数`;
+    return `<span class="ai-quota">${txt}</span>`;
   }
 
   function entryHint() {

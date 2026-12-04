@@ -1,6 +1,8 @@
 /* 线上真机等价验收：模拟近 5 年安卓机（Chrome/WebView 内核）打开两个 GitHub Pages 站，
    检查 1) 不白屏、2) 排盘出四柱、3) AI 面板不出现口令门禁、4) 真发一句话能拿到模型回复。
    用法：node tools/live-check.cjs
+   前置：需先在本机装 playwright（不写进 package.json 的 dependencies——托管沙箱会拒绝拉远程包，
+   导致发布失败）。装法：npm i playwright --no-save
    注意：判「AI 回答」必须读 .ai-msg.bot .ai-bubble 的气泡文本，
    不要读 #ai-body 外层容器——那里是固定引导文案，会给出假阳性。 */
 const { chromium } = require('playwright');
