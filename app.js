@@ -10,6 +10,12 @@
  const branchElement=b=>Z.element(Z.HIDDEN[Z.ZHI.indexOf(b)][0]);
  const pairHTML=(p,tag='')=>{const s=String(p||'');if(s.length<2)return `<span class="pillar-pair ${tag}"><i class="${cls(Z.element(s))}">${esc(s)}</i></span>`;
    return `<span class="pillar-pair ${tag}"><i class="${cls(Z.element(s[0]))}">${s[0]}</i><i class="${cls(Z.element(Z.HIDDEN[Z.ZHI.indexOf(s[1])][0]))}">${s[1]}</i></span>`;};
+ /* GitHub Pages 这类纯静态镜像里，books/ 古籍原文没有随仓库发布（体积与授权方面的原因），
+    统一从带后端的线上版本取；本地与托管版仍走同源，行为不变。 */
+ const MIRROR={'origin':'https://ziping-desktop.app.workbuddy.host','code':'3AEMY5KXIM'};
+ const mirrorMode=/\.github\.io$/i.test(location.hostname);
+ const mirrorURL=rel=>mirrorMode?`${MIRROR.origin}/${rel}?sharecode=${MIRROR.code}`:rel;
+
  const titles={chart:'八字排盘',analysis:'八字详批',ai:'AI 批盘',work:'批盘带练',learn:'子平学堂',tables:'干支速查',library:'古籍书斋',cases:'命例研读',saved:'我的命盘',about:'计算与依据'};
  const locations=[['北京','Asia/Shanghai',116.4074],['上海','Asia/Shanghai',121.4737],['杭州','Asia/Shanghai',120.1551],['广州','Asia/Shanghai',113.2644],['成都','Asia/Shanghai',104.0665],['西安','Asia/Shanghai',108.9398],['乌鲁木齐（北京时间）','Asia/Shanghai',87.6168],['香港','Asia/Hong_Kong',114.1694],['台北','Asia/Taipei',121.5654],['新加坡','Asia/Singapore',103.8198],['吉隆坡','Asia/Kuala_Lumpur',101.6869],['纽约','America/New_York',-74.006],['洛杉矶','America/Los_Angeles',-118.2437],['伦敦','Europe/London',-0.1276],['东京','Asia/Tokyo',139.6917],['檀香山','Pacific/Honolulu',-157.8583]];
  const demo={name:'研习示例',date:'2005-12-23',time:'08:37',calendar:'solar',leap:false,gender:'male',place:'浙江省杭州市',geoProv:'浙江省',geoCity:'杭州市',geoDist:'',placeOther:'',timezone:'Asia/Shanghai',longitude:120.1551,clock:'true',dayBoundary:0,ziStem:'next',ambiguity:'',unknownTime:false,demo:true};
@@ -865,7 +871,7 @@ function toast(s){$('#toast').textContent=s;$('#toast').classList.add('visible')
    if(!C.books.some(b=>b.id===id))return Promise.reject(Error('书籍编号无效'));
    if(window.ZIPING_BOOKS?.[id])return Promise.resolve(window.ZIPING_BOOKS[id]);
    if(bookJobs.has(id))return bookJobs.get(id);
-   const job=new Promise((resolve,reject)=>{const s=document.createElement('script');s.src=new URL('books/'+id+'.js',document.baseURI).href;s.onload=()=>window.ZIPING_BOOKS?.[id]?resolve(window.ZIPING_BOOKS[id]):reject(Error('书库文件内容不完整'));s.onerror=()=>{s.remove();bookJobs.delete(id);reject(Error('未能读取随网页附带的 books/'+id+'.js，请保留完整网页文件夹后重试。'));};document.head.append(s);});bookJobs.set(id,job);return job;
+   const job=new Promise((resolve,reject)=>{const s=document.createElement('script');s.src=mirrorMode?mirrorURL('books/'+id+'.js'):new URL('books/'+id+'.js',document.baseURI).href;s.onload=()=>window.ZIPING_BOOKS?.[id]?resolve(window.ZIPING_BOOKS[id]):reject(Error('书库文件内容不完整'));s.onerror=()=>{s.remove();bookJobs.delete(id);reject(Error(mirrorMode?'未能从线上版本读取古籍原文，请检查网络后重试。':'未能读取随网页附带的 books/'+id+'.js，请保留完整网页文件夹后重试。'));};document.head.append(s);});bookJobs.set(id,job);return job;
  }
  let readerTicket=0,searchTicket=0;
  function readerRoute(id,at){location.hash='library/'+id+'/'+Math.max(0,at||0);}
