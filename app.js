@@ -805,11 +805,11 @@ function workHTML(){
    route() 结尾原本一律 scrollTo(0,0)，这里加一个一次性标记：本次渲染完成后落到内容区。 */
 let gotoContent=false;
 function contentAnchor(){
-  // 课程页有正文区，落在正文；基础总表/整盘实训/过三关这类子页没有正文区，落在页头之后的第一块
+  // 课程页有正文区，落在正文；基础总表/整盘实训/过三关这类子页，落在页头——
+  // 页头就是这个子页的标题，滚过它会让用户失去"我点进了哪里"的位置感
   const art=document.querySelector('.lesson-article');
   if(art)return art;
-  const h=document.querySelector('.page-heading');
-  return h?h.nextElementSibling:null;
+  return document.querySelector('.page-heading');
 }
 function consumeContentScroll(){
   if(!gotoContent)return false;
