@@ -552,6 +552,7 @@ const server = http.createServer(async (req, res) => {
       '/case-map.js',
       '/reading.js',
       '/deep.js',
+      '/eightstep.js',
       '/ai.js',
       '/engine.js',
       '/geo.js',
