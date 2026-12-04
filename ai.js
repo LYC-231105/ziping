@@ -96,12 +96,16 @@
   function hosted() {
     return Boolean(S.status && S.status.hosted && S.status.configured);
   }
+  /* 访客通行证：本机没存过口令时自动带上，任何人打开这个网址就能直接提问，
+     不必再向访客派发口令。站长在 ai.config.json 改掉 shareToken 时，这一处要同步，
+     否则所有人都会停在门禁上（门禁会照常出现，不会崩）。 */
+  const GUEST_TOKEN = 'Lyc';
   function token() {
     try {
-      return localStorage.getItem(TOKEN_KEY) || '';
-    } catch {
-      return '';
-    }
+      const saved = localStorage.getItem(TOKEN_KEY) || '';
+      if (saved) return saved;
+    } catch {}
+    return GUEST_TOKEN;
   }
 
   /* ---------- 模型选项：列表由服务端下发，配几档就显示几档 ---------- */
@@ -216,32 +220,38 @@
       S.verified = true;
       return true;
     }
-    const tk = token();
-    if (!tk) {
-      S.verified = false;
-      return false;
-    }
-    try {
-      const r = await fetch(apiURL('/api/ai/verify'), { headers: { 'X-Ziping-Token': tk }, cache: 'no-store' });
-      let j = {};
+    const call = async (tk) => {
+      if (!tk) return { ok: false, note: '口令不对。' };
       try {
-        j = await r.json();
+        const r = await fetch(apiURL('/api/ai/verify'), { headers: { 'X-Ziping-Token': tk }, cache: 'no-store' });
+        let j = {};
+        try {
+          j = await r.json();
+        } catch {}
+        return { ok: r.ok && j.ok === true, note: r.ok && j.ok === true ? '' : j.error || '口令不对。' };
+      } catch {
+        return { ok: false, net: true, note: '连不上本站服务，检查窗口里的 node 是否还在跑。' };
+      }
+    };
+    let tk = token();
+    let res = await call(tk);
+    // 本机可能记着旧口令：丢掉它，改用内置访客口令再核一次
+    if (!res.ok && !res.net && tk !== GUEST_TOKEN) {
+      try {
+        localStorage.removeItem(TOKEN_KEY);
       } catch {}
-      S.verified = r.ok && j.ok === true;
-      S.verifyNote = S.verified ? '' : j.error || '口令不对。';
-      return S.verified;
-    } catch {
-      S.verified = false;
-      S.verifyNote = '连不上本站服务，检查窗口里的 node 是否还在跑。';
-      return false;
+      res = await call(GUEST_TOKEN);
     }
+    S.verified = res.ok;
+    S.verifyNote = res.ok ? '' : res.note;
+    return S.verified;
   }
 
   function gateInner() {
     return `<div class="ai-gate">
       <span class="ai-gate-tag">LOCKED · 需要口令</span>
-      <h3>这页的 AI 要口令才能用</h3>
-      <p>口令由站长给。输对一次就记在这台设备上，下次打开不用再输；换设备、或者站长换了口令，要重来。</p>
+      <h3>这一页的 AI 现在需要口令</h3>
+      <p>正常情况下打开就能直接提问，不必输口令。看到这一页，说明站内的通行口令刚被换过，自动凭证还没跟上；向站长要一句新的填进去即可。</p>
       <form class="ai-gate-form" id="ai-gate-form" novalidate>
         <label for="ai-pass">口令<input id="ai-pass" type="password" autocomplete="current-password" placeholder="输入口令"></label>
         <button class="button primary" type="submit">进入 →</button>

@@ -330,9 +330,10 @@
   input[type="checkbox"]{width:18px;height:18px}
 }
 @media(max-width:760px){
-  /* 分段按钮不换行；带分段按钮的字段独占一行 */
+  /* 分段按钮不换行；带分段按钮的字段独占一行（.field-wide 由 field() 生成，
+     不依赖 :has()——2022 年前的安卓内核不认 :has()，会让整条规则失效） */
   .segmented button{white-space:nowrap;font-size:12px;padding:8px 4px}
-  .input-card .field:has(.segmented){grid-column:1/-1}
+  .input-card .field.field-wide{grid-column:1/-1}
   /* 折叠标题与文字按钮的可点区域放大到触控尺寸 */
   /* 表格与长串不撑破 */
   .micro-note,.case-block,.method-item p{overflow-wrap:anywhere}
