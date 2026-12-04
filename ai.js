@@ -1,33 +1,20 @@
-/* AI 批盘面板。
-   两种工作方式，打开页面时自动判断：
-   1) 托管模式（推荐，所有人开箱可用）：本站服务端配置了模型密钥，
-      浏览器只调同源的 /api/ai/chat，密钥不下发、不需要任何设置。
-      手机、电脑、别人转发链接打开，都能直接用。
-   2) 自备密钥模式：页面没有后端（例如直接双击 index.html、或部署在纯静态托管），
-      由使用者自己填 Base URL 与密钥，请求从浏览器直发。
+/* AI 批盘：只走本站托管。
+   密钥只存在服务端 ai.config.json，浏览器拿不到，页面上也没有任何「填自己的密钥」入口——
+   站长配好一次，任何手机电脑打开、输对口令就能直接问。
 
    红线：生死寿元、重大疾病、子女数量与堕胎、投资标的、诉讼胜负、他人隐私，一律拒答。 */
 (function (root) {
   'use strict';
   const KEY = 'ziping.ai';
-  const MODE_KEY = 'ziping.ai.mode';
   const TOKEN_KEY = 'ziping.ai.token';
-  /* 界面上只出现「模型」一个选项；真实模型名分两种来源：
-     - 走本站托管：由服务端 ai.config.json 的 models 表决定，浏览器只发短 id；
-     - 自备密钥直连：用这里登记的默认名，也可以在上面的「模型名」里覆盖。 */
-  const PROVIDERS = {
-    gpt: { label: 'GPT', model: 'gpt_6.2sol' },
-  };
-  const DEFAULTS = { baseUrl: 'https://api.kodechicken.top/v1', key: '', provider: 'gpt', modelName: '' };
+  const THREAD_KEY = 'ziping.ai.thread';
+
   const read = () => {
-    let v;
     try {
-      v = { ...DEFAULTS, ...(JSON.parse(localStorage.getItem(KEY)) || {}) };
+      return JSON.parse(localStorage.getItem(KEY)) || {};
     } catch {
-      v = { ...DEFAULTS };
+      return {};
     }
-    if (!v.provider || typeof v.provider !== 'string') v.provider = DEFAULTS.provider;
-    return v;
   };
   const write = (v) => {
     try {
@@ -40,8 +27,8 @@
   const esc = (v) =>
     String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
-  /* 探测结果缓存：{ hosted, configured, model, needsToken, limits } */
-  const S = { status: null, probing: false, chart: null, busy: false };
+  /* 探测结果缓存：{ hosted, configured, model, options, needsToken, limits } */
+  const S = { status: null, probing: false, chart: null, busy: false, msgs: [], tk: '', ctrl: null, draft: '' };
 
   const SYSTEM = `你是一位严谨的子平八字研习顾问，服务于一个排盘网站。规则：
 1) 只依据用户给出的命盘数据（四柱、十神、藏干、旺衰分数、格局、喜忌、大运流年）解读，不得自行编造干支或改盘；
@@ -50,7 +37,9 @@
 4) 不用"一定、必然、肯定"这类绝对断言，用"倾向于、可以理解为、建议观察"；
 5) 涉及金额、职位、婚期这类算不出来的事，直接说算不出来，只给观察方向；
 6) 中文回答，短句，说人话；不确定的地方要标"存疑"。
-7) 结尾给一句可证伪的观察点：明年之内，看哪一件事发生与否，就能验证这次判断。`;
+7) 结尾给一句可证伪的观察点：明年之内，看哪一件事发生与否，就能验证这次判断。
+8) 这是一段连续对话：用户会追问，你要接着上文说，不要每轮都把整张盘重新讲一遍；用户只问一点就只答那一点，篇幅跟着问题走。
+9) 用短段落和小标题分节，不要通篇一段；不要用表格，不要输出 HTML。`;
 
   function brief(c) {
     if (!c) return '';
@@ -83,19 +72,9 @@
       .join('\n');
   }
 
-  /* ---------- 模式判定 ---------- */
+  /* ---------- 模式判定：只有托管一种 ---------- */
   function hosted() {
     return Boolean(S.status && S.status.hosted && S.status.configured);
-  }
-  function ownMode() {
-    try {
-      return localStorage.getItem(MODE_KEY) === 'own';
-    } catch {
-      return false;
-    }
-  }
-  function useHosted() {
-    return hosted() && !ownMode();
   }
   function token() {
     try {
@@ -105,35 +84,32 @@
     }
   }
 
-  /* ---------- 模型选项 ---------- */
+  /* ---------- 模型选项：列表由服务端下发，配几档就显示几档 ---------- */
   function optionList() {
     const st = S.status;
-    if (useHosted() && st && Array.isArray(st.options) && st.options.length) return st.options;
-    return Object.keys(PROVIDERS).map((id) => ({ id, label: PROVIDERS[id].label }));
+    return st && Array.isArray(st.options) ? st.options : [];
   }
   function currentProvider() {
     const opts = optionList();
+    if (!opts.length) return '';
     const want = read().provider;
     if (opts.some((o) => o.id === want)) return want;
     const st = S.status;
-    if (useHosted() && st && st.defaultModel && opts.some((o) => o.id === st.defaultModel)) return st.defaultModel;
-    return opts.length ? opts[0].id : 'gpt';
-  }
-  function modelNote() {
-    if (useHosted()) return '本站托管，密钥留在服务端';
-    const p = PROVIDERS[currentProvider()];
-    return p ? `自备密钥：默认模型名 ${p.model}` : '自备密钥：模型名按你填的接口来';
+    if (st && st.defaultModel && opts.some((o) => o.id === st.defaultModel)) return st.defaultModel;
+    return opts[0].id;
   }
   function modelRowInner() {
     const opts = optionList();
     const cur = currentProvider();
+    if (!opts.length) {
+      return '<span class="ai-model-label">模型</span><span class="ai-model-only">未配置</span>';
+    }
     if (opts.length < 2) {
-      const only = opts[0];
-      return `<span class="ai-model-label">模型</span><span class="ai-model-only">${esc(only ? only.label : '未配置')}</span><span class="micro-note ai-model-note" id="ai-model-note">${esc(modelNote())}</span>`;
+      return `<span class="ai-model-label">模型</span><span class="ai-model-only">${esc(opts[0].label)}</span><span class="micro-note ai-model-note">本站托管 · 密钥留在服务端</span>`;
     }
     return `<span class="ai-model-label">模型</span><div class="segmented" role="group" aria-label="选择模型">${opts
       .map((o) => `<button type="button" data-ai-model="${esc(o.id)}" class="${o.id === cur ? 'selected' : ''}" aria-pressed="${o.id === cur}">${esc(o.label)}</button>`)
-      .join('')}</div><span class="micro-note ai-model-note" id="ai-model-note">${esc(modelNote())}</span>`;
+      .join('')}</div><span class="micro-note ai-model-note">本站托管 · 密钥留在服务端</span>`;
   }
   function modelRowHTML() {
     return `<div class="ai-model" id="ai-model-row">${modelRowInner()}</div>`;
@@ -158,30 +134,31 @@
 
   /* ---------- 面板 ---------- */
   function modeBadge() {
-    if (!S.status) return '<span class="ai-badge wait">正在检查可用模型…</span>';
+    if (!S.status) return '<span class="ai-badge wait">正在检查…</span>';
     if (locked()) return '<span class="ai-badge wait">要口令</span>';
-    if (useHosted()) {
+    if (hosted()) {
       const opt = optionList().find((o) => o.id === currentProvider());
       return `<span class="ai-badge ok">本站已托管 · ${esc(opt ? opt.label : S.status.model || '模型')}</span>`;
     }
-    if (hosted()) return '<span class="ai-badge own">已切换为自备密钥</span>';
     if (S.status.hosted) return '<span class="ai-badge wait">本站尚未配置模型</span>';
-    return '<span class="ai-badge own">离线/静态页面 · 需自备密钥</span>';
+    return '<span class="ai-badge wait">页面没有后端服务</span>';
   }
 
   function quotaLine() {
     const lim = S.status && S.status.limits;
-    if (!useHosted() || !lim) return '';
+    if (!hosted() || !lim) return '';
     return `<span class="ai-quota">每人每分钟 ${lim.perMinute} 次 · 每天 ${lim.daily} 次</span>`;
   }
 
   function entryHint() {
-    if (!S.status) return '正在检查本站可用的模型…';
+    if (!S.status) return '正在检查本站的模型…';
     if (locked()) return '这一页的 AI 加了口令：输对一次就能提问，之后这台设备记住。';
-    if (useHosted()) return `本站已托管模型（${S.status.model || '默认'}），不用填任何东西，直接问就行。它读的是这张盘的结构数据。`;
-    if (hosted()) return '你已切换为自备密钥模式，提问会从本机直发你填的接口。';
-    if (S.status.hosted) return '还没接上模型。点进去填一次你自己的密钥就能用，密钥只存在这台设备的浏览器里，换设备要重填。';
-    return '这个页面没有后端，需要你自备一个 OpenAI 兼容接口的地址与密钥，填一次就记住。';
+    if (hosted()) {
+      const opt = optionList().find((o) => o.id === currentProvider());
+      return `模型已经接好（${opt ? opt.label : S.status.model || '默认'}），不用填任何东西，直接问就行。它读的是这张盘的结构数据。`;
+    }
+    if (S.status.hosted) return '本站的模型还没接上，等服务端配好就能用。';
+    return '这个页面没有后端服务，AI 用不了。';
   }
 
   function entryHTML() {
@@ -197,8 +174,7 @@
 
   /* ---------- 口令门禁 ----------
      口令真伪由服务端 ai.config.json 的 shareToken 决定，浏览器只负责记住它。
-     拦的是接口不是页面：没带对口令时 /api/ai/chat、/api/ai/models、/api/ai/verify 一律 401，
-     密钥和模型名都用不上；页面这层只负责别让人白点。 */
+     拦的是接口不是页面：没带对口令时 /api/ai/chat、/api/ai/models、/api/ai/verify 一律 401。 */
   function locked() {
     return Boolean(S.status && S.status.configured && S.status.needsToken && !S.verified);
   }
@@ -249,26 +225,228 @@
       </div>`;
   }
 
+  /* ---------- 对话线程 ----------
+     一段对话属于一张盘：换盘就换线程，同一张盘刷新页面还能接着聊。
+     存 localStorage，只存文字，不上传。 */
+  function threadKey(c) {
+    if (!c) return '';
+    return [c.pillars.join(''), c.input.gender, c.input.name || '', c.civil || ''].join('|');
+  }
+  function loadThread(c) {
+    if (!c) return [];
+    try {
+      const raw = JSON.parse(localStorage.getItem(THREAD_KEY) || 'null');
+      if (raw && raw.key === threadKey(c) && Array.isArray(raw.msgs)) {
+        return raw.msgs.filter((m) => m && typeof m.content === 'string' && m.content.trim());
+      }
+    } catch {}
+    return [];
+  }
+  function saveThread() {
+    if (!S.chart) return;
+    try {
+      localStorage.setItem(THREAD_KEY, JSON.stringify({ key: threadKey(S.chart), msgs: S.msgs.slice(-24), at: Date.now() }));
+    } catch {}
+  }
+
+  /* 极简排版：只认小标题、列表、粗体、行内代码。先转义再上标记，避免注入。 */
+  function inline(s) {
+    return s.replace(/`([^`\n]+)`/g, '<code>$1</code>').replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>');
+  }
+  function md(text) {
+    const lines = esc(String(text || '')).replace(/\r/g, '').split('\n');
+    const out = [];
+    let i = 0;
+    const isH = (l) => /^#{1,4}\s+/.test(l);
+    const isU = (l) => /^\s*[-*•]\s+/.test(l);
+    const isO = (l) => /^\s*\d+[.、)]\s+/.test(l);
+    while (i < lines.length) {
+      const line = lines[i];
+      if (!line.trim()) {
+        i++;
+        continue;
+      }
+      let m;
+      if ((m = line.match(/^#{1,4}\s+(.*)$/))) {
+        out.push('<h4>' + inline(m[1]) + '</h4>');
+        i++;
+        continue;
+      }
+      if (isU(line)) {
+        const items = [];
+        while (i < lines.length && isU(lines[i])) items.push('<li>' + inline(lines[i++].replace(/^\s*[-*•]\s+/, '')) + '</li>');
+        out.push('<ul>' + items.join('') + '</ul>');
+        continue;
+      }
+      if (isO(line)) {
+        const items = [];
+        while (i < lines.length && isO(lines[i])) items.push('<li>' + inline(lines[i++].replace(/^\s*\d+[.、)]\s+/, '')) + '</li>');
+        out.push('<ol>' + items.join('') + '</ol>');
+        continue;
+      }
+      const para = [];
+      while (i < lines.length && lines[i].trim() && !isH(lines[i]) && !isU(lines[i]) && !isO(lines[i])) para.push(lines[i++]);
+      out.push('<p>' + inline(para.join('<br>')) + '</p>');
+    }
+    return out.join('');
+  }
+
+  /* 推理型模型会先吐 reasoning_content 再吐正文。
+     思考阶段给一句进度，正文到了就把思考收进可展开的块里，不占版面。 */
+  function bubbleBody(m) {
+    if (m.role === 'user') return esc(m.content).replace(/\n/g, '<br>');
+    if (!m.content && m.live) {
+      return m.reason
+        ? `<span class="ai-thinking">正在推理… 已 ${m.reason.length} 字</span>`
+        : '<span class="ai-typing"><i></i><i></i><i></i></span>';
+    }
+    const think =
+      m.reason && m.reason.trim()
+        ? `<details class="ai-reason"><summary>思考过程 · ${m.reason.length} 字</summary><div class="ai-reason-body">${esc(m.reason).replace(/\n/g, '<br>')}</div></details>`
+        : '';
+    if (!m.content) return think || '<span class="ai-typing"><i></i><i></i><i></i></span>';
+    return think + md(m.content);
+  }
+
+  function bubbleHTML(m, i) {
+    const isUser = m.role === 'user';
+    return `<div class="ai-msg ${isUser ? 'user' : 'bot'}" data-i="${i}"${m.live ? ' data-live' : ''}><span class="ai-who">${isUser ? '你' : 'AI'}</span><div class="ai-bubble${m.bad ? ' bad' : ''}">${bubbleBody(m)}</div></div>`;
+  }
+
+  const CHIPS = [
+    { label: '先整盘批一遍', q: '请按这张盘先给一段完整批盘：身强身弱与依据、喜用忌神、格局层次、性格与六亲、事业财运婚恋、当前大运与未来三年的关键点；最后指出你最不确定的两处。' },
+    { label: '事业与财运', q: '按这张盘，事业适合什么类型的工作？财运的节奏和风险点在哪里？请指回具体哪一柱、哪一个字。' },
+    { label: '婚恋与六亲', q: '按这张盘看婚恋：配偶星与夫妻宫的状态、容易遇到什么类型的人、要注意什么；再说与父母兄弟的缘分厚薄。' },
+    { label: '今年与明年', q: '这张盘在今年和明年，哪几件事值得留意？请按流年干支说清是助力还是阻力，并给出可以验证的观察点。' },
+    { label: '最不确定的地方', q: '这张盘里你觉得判读最不确定的是哪两处？为什么不确定？还需要补什么信息才能定下来？' },
+  ];
+
+  function threadHTML() {
+    if (!S.msgs.length) {
+      return `<div class="ai-empty"><span class="ai-empty-tag">开始一段对话</span>
+        <p>这张盘的基本判读在「八字详批」里已经有了。这里是往下追问的地方——可以连着问，它记得住前面说过的话。</p>
+        <p class="ai-empty-sub">问什么都行：为什么是身弱、2027 年换工作合不合适、官杀重对我意味着什么。也可以直接点下面的现成问题。</p></div>`;
+    }
+    return S.msgs.map(bubbleHTML).join('');
+  }
+
+  function renderThread(scroll) {
+    const el = document.getElementById('ai-thread');
+    if (!el) return;
+    el.innerHTML = threadHTML();
+    if (scroll !== false) el.scrollTop = el.scrollHeight;
+  }
+  function paintLive(full, reason) {
+    const el = document.querySelector('#ai-thread [data-live] .ai-bubble');
+    if (el) el.innerHTML = bubbleBody({ role: 'assistant', content: full, reason, live: true });
+    const th = document.getElementById('ai-thread');
+    if (th) th.scrollTop = th.scrollHeight;
+  }
+
+  function setBusy(on) {
+    S.busy = on;
+    const btn = document.querySelector('[data-ai-send]') || document.querySelector('[data-ai-stop]');
+    if (!btn) return;
+    btn.disabled = false;
+    btn.textContent = on ? '停止' : '发送';
+    if (on) {
+      btn.setAttribute('data-ai-stop', '');
+      btn.removeAttribute('data-ai-send');
+      btn.classList.remove('primary');
+    } else {
+      btn.setAttribute('data-ai-send', '');
+      btn.removeAttribute('data-ai-stop');
+      btn.classList.add('primary');
+    }
+  }
+
+  /* 一轮问答：把历史整段发过去；服务端只认短 id 与白名单字段 */
+  async function send(text) {
+    if (S.busy) return;
+    const chart = S.chart;
+    const q = String(text || '').trim();
+    if (!q) return;
+    if (!chart) {
+      status('先起一张盘', 'bad');
+      return;
+    }
+    if (!hosted()) {
+      status('本站的 AI 还没接上（服务端缺少模型配置）', 'bad');
+      return;
+    }
+    S.msgs.push({ role: 'user', content: q });
+    S.msgs.push({ role: 'assistant', content: '', live: true });
+    saveThread();
+    renderThread();
+    setBusy(true);
+    status('思考中…');
+    const hist = S.msgs.slice(0, -1).filter((m) => m.content).slice(-16);
+    const messages = [{ role: 'system', content: SYSTEM + '\n\n【本张命盘的结构数据】\n' + brief(chart) }, ...hist];
+    const ctrl = new AbortController();
+    S.ctrl = ctrl;
+    const live = S.msgs[S.msgs.length - 1];
+    try {
+      await callHosted(
+        messages,
+        (full, reason) => {
+          live.content = full;
+          if (reason) live.reason = reason;
+          paintLive(full, reason);
+        },
+        currentProvider(),
+        ctrl.signal
+      );
+      live.live = false;
+      if (!live.content.trim()) {
+        live.content = '（模型没有返回内容，可能被上游截断了，再发一次试试。）';
+        live.bad = true;
+      }
+      status('');
+    } catch (err) {
+      const aborted = err && (err.name === 'AbortError' || /abort/i.test(err.message || ''));
+      live.live = false;
+      if (aborted) {
+        if (!live.content.trim()) live.content = '（已停止）';
+        status('已停止', '');
+      } else {
+        live.content = (live.content ? live.content + '\n\n' : '') + '⚠ ' + (err.message || '请求失败');
+        live.bad = true;
+        status('失败：' + (err.message || ''), 'bad');
+      }
+    } finally {
+      S.ctrl = null;
+      setBusy(false);
+      saveThread();
+      renderThread();
+      const ta = document.getElementById('ai-input');
+      if (ta && !locked()) ta.focus();
+    }
+  }
+
   function chatInner(c) {
-    const s = read();
-    const hm = useHosted();
-    const cur = currentProvider();
-    const lead = hm
-      ? `这台设备不用做任何配置：本站服务端已经接好模型，你排完盘直接提问即可。密钥留在服务端，不会下发到浏览器；请求只带<b>这张盘的结构数据</b>（四柱、藏干、分数、喜忌、大运），不带你的浏览记录。`
-      : `这个页面没有可用的托管模型，需要你自备一个 OpenAI 兼容接口：填地址与密钥，请求从你的浏览器直接发往你填的那个地址，不经过本站。`;
-    return `<p class="ai-lead" id="ai-lead">${lead}</p><p class="ai-state" id="ai-status" aria-live="polite"></p>
+    if (!hosted()) {
+      return `<p class="ai-lead" id="ai-lead">本站的 AI 还没接上。等服务端在 ai.config.json 里配好模型，这里就能直接提问。</p>
+      <p class="ai-state" id="ai-status" aria-live="polite">${S.status && S.status.hosted === false ? '页面没有后端服务。' : ''}</p>`;
+    }
+    return `<p class="ai-lead" id="ai-lead">模型已经接好，密钥留在服务端，不会下发到浏览器。请求只带<b>这张盘的结构数据</b>（四柱、藏干、分数、喜忌、大运），不带你的浏览记录。</p>
+    <p class="ai-state" id="ai-status" aria-live="polite"></p>
     ${modelRowHTML()}
-    <details class="ai-settings" id="ai-settings"${hm ? '' : ' open'}><summary>${hm ? '改用我自己的密钥（可选）' : '接口设置'}</summary>
-      <div class="ai-grid">
-        <label><span>Base URL</span><input data-ai="baseUrl" value="${esc(s.baseUrl)}" placeholder="https://api.kodechicken.top/v1" autocomplete="off" spellcheck="false"></label>
-        <label><span>模型名（可留空）</span><input data-ai="modelName" value="${esc(s.modelName)}" placeholder="${esc((PROVIDERS[cur] && PROVIDERS[cur].model) || '按接口文档填')}" autocomplete="off" spellcheck="false"></label>
-        <label><span>密钥</span><input data-ai="key" type="password" value="${esc(s.key)}" placeholder="sk-..." autocomplete="off"></label>
+    <div class="ai-chat">
+      <div class="ai-thread" id="ai-thread" role="log" aria-live="polite">${threadHTML()}</div>
+      <div class="ai-chips" id="ai-chips">${CHIPS.map(
+        (x, i) => `<button type="button" class="ai-chip" data-ai-chip="${i}">${esc(x.label)}</button>`
+      ).join('')}</div>
+      <div class="ai-compose">
+        <label class="ai-sr" for="ai-input">想问什么</label>
+        <textarea id="ai-input" rows="2" placeholder="接着问：这张盘我 2027 年换工作合适吗？">${esc(S.draft || '')}</textarea>
+        <div class="ai-compose-act">
+          <span class="ai-compose-hint">Enter 发送 · Shift + Enter 换行</span>
+          <span class="micro-note" id="ai-quota">${quotaLine()}</span>
+          <button class="button small" data-ai-clear>清空</button>
+          <button class="button primary" data-ai-send ${c ? '' : 'disabled'}>${S.msgs.length ? '发送' : '开始对话'}</button>
+        </div>
       </div>
-      <div class="ai-actions"><button class="button small" data-ai-save>保存设置</button><button class="button small" data-ai-test>测试连接</button><button class="button small" data-ai-models>拉取模型列表</button>${hosted() ? `<button class="button small" data-ai-mode="${hm ? 'own' : 'hosted'}">${hm ? '改用我的密钥' : '回退到本站托管'}</button>` : ''}<span class="micro-note" id="ai-status-in"></span></div>
-      <p class="micro-note">兼容 OpenAI 的 <code>/chat/completions</code> 格式即可，Base URL 填到 <code>/v1</code> 为止。自备模式下密钥以明文存在本机 localStorage，公用电脑用完请清空；本站托管的密钥不经过浏览器。</p>
-    </details>
-    <div class="ai-ask"><label for="ai-input">问它什么？</label><textarea id="ai-input" rows="3" placeholder="例：按这张盘，我 2027 年换工作合适吗？重点看哪一层？">${esc(c ? '请按这张盘，先给一段完整批盘（强弱、喜忌、格局、六亲、事业财运婚恋、当前大运与未来三年），再指出最不确定的两处。' : '')}</textarea><div class="ai-actions"><button class="button primary" data-ai-send ${c ? '' : 'disabled'}>让 AI 批这张盘 →</button><button class="button small" data-ai-clear>清空输出</button><span class="micro-note" id="ai-quota">${quotaLine()}</span></div></div>
-    <div class="ai-out" id="ai-out" aria-live="polite"></div>
+    </div>
     <p class="micro-note">AI 的输出可能与本站判读不一致——不一致时以可复核的盘面事实为准。命理只作参考，不替代医疗、法律、投资建议。</p>`;
   }
 
@@ -279,14 +457,25 @@
     return chatInner(c);
   }
 
+  function maybeOpenNew(c) {
+    if (!c) return;
+    const k = threadKey(c);
+    if (k !== S.tk) {
+      S.tk = k;
+      S.msgs = loadThread(c);
+    }
+  }
+
   function panelHTML(c) {
     if (!S.status) probe();
+    maybeOpenNew(c);
     S.painted = lockState();
+    S.paintedHosted = hosted();
     return `<section class="card ai-card" id="ai-panel"><div class="card-head"><h2 class="card-title">对着这张盘提问</h2><span class="card-kicker" id="ai-mode">${modeBadge()}</span></div><div class="ai-body" id="ai-body">${bodyInner(c)}</div></section>`;
   }
 
   /* 探测结果回来后只改状态相关的几处，不动输入框内容。
-     详批页只有入口卡、没有对话框，所以这里不能因为找不到 #ai-panel 就整段跳过。 */
+     详批页只有入口卡、没有对话框，所以不能因为找不到 #ai-panel 就整段跳过。 */
   function paint() {
     const mode = document.getElementById('ai-mode');
     if (mode) mode.innerHTML = modeBadge();
@@ -294,31 +483,18 @@
     if (hint) hint.textContent = entryHint();
     const card = document.getElementById('ai-panel');
     if (!card) return;
-    // 门禁状态一变（检查中 → 要口令 / 对话），整块身子换掉；平时不动，免得吞掉已输入的问题
-    if (lockState() !== S.painted) {
+    // 门禁或「有没有接上模型」一变，整块身子换掉；平时不动，免得吞掉已输入的问题
+    if (lockState() !== S.painted || hosted() !== S.paintedHosted) {
       S.painted = lockState();
+      S.paintedHosted = hosted();
       const body = document.getElementById('ai-body');
       if (body) body.innerHTML = bodyInner(S.chart);
       return;
-    }
-    const lead = document.getElementById('ai-lead');
-    if (lead) {
-      lead.innerHTML = useHosted()
-        ? `这台设备不用做任何配置：本站服务端已经接好模型，你排完盘直接提问即可。密钥留在服务端，不会下发到浏览器；请求只带<b>这张盘的结构数据</b>。`
-        : hosted()
-          ? `已切换为自备密钥：请求从你的浏览器直接发往你填的地址，不再走本站。`
-          : `这个页面没有可用的托管模型，需要你自备一个 OpenAI 兼容接口：填地址与密钥，请求从你的浏览器直接发往你填的那个地址，不经过本站。`;
     }
     const q = document.getElementById('ai-quota');
     if (q) q.innerHTML = quotaLine();
     const row = document.getElementById('ai-model-row');
     if (row) row.innerHTML = modelRowInner();
-    const det = document.getElementById('ai-settings');
-    if (det) {
-      det.open = !useHosted();
-      const sum = det.querySelector('summary');
-      if (sum) sum.textContent = useHosted() ? '改用我自己的密钥（可选）' : '接口设置';
-    }
   }
 
   function gateSay(msg, tone) {
@@ -370,6 +546,7 @@
     const dec = new TextDecoder();
     let buf = '';
     let full = '';
+    let reason = '';
     return (async () => {
       for (;;) {
         const { done, value } = await reader.read();
@@ -386,10 +563,9 @@
             const j = JSON.parse(payload);
             if (j.error) throw new Error(typeof j.error === 'string' ? j.error : '上游报错');
             const d = (j.choices && j.choices[0] && j.choices[0].delta) || {};
-            if (d && d.content) {
-              full += d.content;
-              onChunk(full);
-            }
+            if (d && d.content) full += d.content;
+            if (d && d.reasoning_content) reason += d.reasoning_content;
+            if (d && (d.content || d.reasoning_content)) onChunk(full, reason);
           } catch (err) {
             if (err && err.message && err.message !== 'Unexpected end of JSON input') throw err;
           }
@@ -399,12 +575,13 @@
     })();
   }
 
-  async function callHosted(messages, onChunk, provider) {
+  async function callHosted(messages, onChunk, provider, signal) {
     const res = await fetch('/api/ai/chat', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', ...(token() ? { 'X-Ziping-Token': token() } : {}) },
-      // 只发模型短 id，不发温度：温度由服务端统一
+      // 只发模型短 id：模型名、密钥、温度都由服务端决定
       body: JSON.stringify({ messages, provider: provider || currentProvider() }),
+      signal,
     });
     if (!res.ok) {
       let msg = 'HTTP ' + res.status;
@@ -427,51 +604,11 @@
     return parseStream(res, onChunk);
   }
 
-  async function callDirect(messages, onChunk, cfg) {
-    const base = String(cfg.baseUrl || '').replace(/\/+$/, '');
-    if (!base) throw new Error('先填 Base URL');
-    if (!cfg.key) throw new Error('先填密钥');
-    const model = String(cfg.modelName || '').trim() || (PROVIDERS[cfg.provider] && PROVIDERS[cfg.provider].model) || 'gpt_6.2sol';
-    let res;
-    try {
-      res = await fetch(base + '/chat/completions', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + cfg.key },
-        body: JSON.stringify({ model, messages, stream: true }),
-      });
-    } catch (err) {
-      if (location.protocol.startsWith('http'))
-        throw new Error(
-          '浏览器直连被拦下了（当前页面由服务端提供，安全策略只允许同源请求）。两种办法：让站长在服务端配好密钥走托管；或按「AI部署说明.md」部署后再用。'
-        );
-      throw new Error('连不上这个地址：' + (err.message || ''));
-    }
-    if (!res.ok) {
-      const t = await res.text().catch(() => '');
-      throw new Error('接口返回 ' + res.status + '：' + (t || res.statusText).slice(0, 300));
-    }
-    return parseStream(res, onChunk);
-  }
-
   function status(msg, tone) {
-    const color = tone === 'bad' ? '#96442f' : tone === 'ok' ? '#4f6d33' : '#9a8f76';
-    ['ai-status', 'ai-status-in'].forEach((id) => {
-      const el = document.getElementById(id);
-      if (!el) return;
-      el.textContent = msg;
-      el.style.color = color;
-    });
-    const bar = document.getElementById('ai-status');
-    if (bar) bar.className = 'ai-state' + (msg ? ' on' : '') + (tone === 'bad' ? ' bad' : '') + (tone === 'ok' ? ' ok' : '');
-  }
-
-  /* 点「测试」「发送」时直接读输入框现值，省掉必须先按保存这一步 */
-  function liveCfg(cfg) {
-    const v = (k) => {
-      const el = document.querySelector('[data-ai="' + k + '"]');
-      return el ? el.value.trim() : '';
-    };
-    return { ...cfg, key: v('key') || cfg.key, baseUrl: v('baseUrl') || cfg.baseUrl, modelName: v('modelName') || cfg.modelName };
+    const el = document.getElementById('ai-status');
+    if (!el) return;
+    el.textContent = msg;
+    el.className = 'ai-state' + (msg ? ' on' : '') + (tone === 'bad' ? ' bad' : '') + (tone === 'ok' ? ' ok' : '');
   }
 
   function bind(c) {
@@ -480,137 +617,54 @@
     if (S.bound) return;
     S.bound = true;
     document.addEventListener('click', async (e) => {
-      const t = e.target.closest('[data-ai-save],[data-ai-test],[data-ai-models],[data-ai-send],[data-ai-clear],[data-ai-mode],[data-ai-model]');
+      const t = e.target.closest('[data-ai-send],[data-ai-stop],[data-ai-clear],[data-ai-model],[data-ai-chip]');
       if (!t) return;
-      const cfg = read();
-      const chart = S.chart;
 
       if (t.dataset.aiModel) {
-        cfg.provider = t.dataset.aiModel;
-        write(cfg);
+        write({ ...read(), provider: t.dataset.aiModel });
         document.querySelectorAll('[data-ai-model]').forEach((b) => {
-          const on = b.dataset.aiModel === cfg.provider;
+          const on = b.dataset.aiModel === t.dataset.aiModel;
           b.classList.toggle('selected', on);
           b.setAttribute('aria-pressed', on);
         });
-        const note = document.getElementById('ai-model-note');
-        if (note) note.textContent = modelNote();
         const badge = document.getElementById('ai-mode');
         if (badge) badge.innerHTML = modeBadge();
-        const name = document.querySelector('[data-ai="modelName"]');
-        const p = PROVIDERS[cfg.provider];
-        if (name && p) name.placeholder = p.model;
         return;
       }
 
-      if (t.dataset.aiMode) {
-        try {
-          localStorage.setItem(MODE_KEY, t.dataset.aiMode === 'own' ? 'own' : 'hosted');
-        } catch {}
-        document.getElementById('ai-panel')?.replaceWith(
-          (() => {
-            const wrap = document.createElement('div');
-            wrap.innerHTML = panelHTML(chart);
-            return wrap.firstElementChild;
-          })()
-        );
-        return;
-      }
-      if (t.hasAttribute('data-ai-save')) {
-        document.querySelectorAll('[data-ai]').forEach((el) => {
-          cfg[el.dataset.ai] = el.value.trim();
-        });
-        write(cfg);
-        status('已保存到本机', 'ok');
-        return;
-      }
-      if (t.hasAttribute('data-ai-models')) {
-        if (useHosted()) {
-          status('正在拉取…');
-          try {
-            const r = await fetch('/api/ai/models', { headers: token() ? { 'X-Ziping-Token': token() } : {} });
-            const j = await r.json();
-            if (!r.ok) throw new Error(j.error || 'HTTP ' + r.status);
-            status('可用模型：' + ((j.models || []).slice(0, 20).join('、') || '接口没返回列表'), 'ok');
-          } catch (err) {
-            status('拉取失败：' + err.message, 'bad');
-          }
-          return;
-        }
-        if (!cfg.key) {
-          status('先填密钥再拉模型', 'bad');
-          return;
-        }
-        status('正在拉取模型…');
-        try {
-          const r = await fetch(String(cfg.baseUrl).replace(/\/+$/, '') + '/models', { headers: { Authorization: 'Bearer ' + cfg.key } });
-          if (!r.ok) throw new Error('HTTP ' + r.status);
-          const j = await r.json();
-          const ids = (j.data || []).map((m) => m.id).slice(0, 40);
-          status('可用模型：' + (ids.join('、') || '接口没返回列表'), 'ok');
-        } catch (err) {
-          status('拉取失败：' + err.message, 'bad');
-        }
-        return;
-      }
-      if (t.hasAttribute('data-ai-test')) {
-        status('正在测试…');
-        const msgs = [{ role: 'user', content: '回四个字：连接正常' }];
-        try {
-          const out = useHosted() ? await callHosted(msgs, null) : await callDirect(msgs, null, liveCfg(cfg));
-          status('连接正常：' + String(out).slice(0, 40), 'ok');
-        } catch (err) {
-          status('连接失败：' + err.message, 'bad');
-        }
-        return;
-      }
       if (t.hasAttribute('data-ai-clear')) {
-        const out = document.getElementById('ai-out');
-        if (out) out.innerHTML = '';
+        if (S.busy) return;
+        S.msgs = [];
+        saveThread();
+        renderThread(false);
+        const btn = document.querySelector('[data-ai-send]');
+        if (btn) btn.textContent = '开始对话';
+        status('已清空这段对话', '');
+        return;
+      }
+      if (t.dataset.aiChip !== undefined) {
+        const chip = CHIPS[Number(t.dataset.aiChip)];
+        if (!chip) return;
+        const ta = document.getElementById('ai-input');
+        if (ta) ta.value = chip.q;
+        send(chip.q);
+        return;
+      }
+      if (t.hasAttribute('data-ai-stop')) {
+        if (S.ctrl) S.ctrl.abort();
         return;
       }
       if (t.hasAttribute('data-ai-send')) {
         if (S.busy) return;
         const input = document.getElementById('ai-input');
-        const out = document.getElementById('ai-out');
-        const question = (input && input.value.trim()) || '请按这张盘给一段完整批盘。';
-        if (!useHosted() && !cfg.key) {
-          status('先填密钥（设置里）', 'bad');
-          const d = document.querySelector('.ai-settings');
-          if (d) d.open = true;
+        const q = (input && input.value.trim()) || '';
+        if (!q) {
+          if (input) input.focus();
+          status('先写一句想问的，或点下面的现成问题', '');
           return;
         }
-        if (S.status?.needsToken && useHosted() && !token()) {
-          status('本站需要访问口令，填在设置里', 'bad');
-          const d = document.querySelector('.ai-settings');
-          if (d) d.open = true;
-          return;
-        }
-        if (!chart) {
-          status('先起一张盘', 'bad');
-          return;
-        }
-        S.busy = true;
-        t.disabled = true;
-        out.innerHTML = '<p class="ai-thinking">正在生成…（长回答可能要半分钟）</p>';
-        status('请求中…');
-        try {
-          const messages = [
-            { role: 'system', content: SYSTEM },
-            { role: 'user', content: '命盘数据如下：\n' + brief(chart) + '\n\n问题：' + question },
-          ];
-          await (useHosted() ? callHosted : callDirect)(messages, (full) => {
-            out.innerHTML = '<div class="ai-answer">' + esc(full).replace(/\n/g, '<br>') + '</div>';
-            out.scrollTop = out.scrollHeight;
-          }, useHosted() ? undefined : liveCfg(cfg));
-          status('完成', 'ok');
-        } catch (err) {
-          out.innerHTML = '<p class="ai-error">' + esc(err.message) + '</p>';
-          status('失败：' + err.message, 'bad');
-        } finally {
-          S.busy = false;
-          t.disabled = false;
-        }
+        if (input) input.value = '';
+        await send(q);
       }
     });
     document.addEventListener('submit', (e) => {
@@ -619,7 +673,30 @@
         unlock();
       }
     });
+    // 输入框：Enter 直接发（输入法组合中不拦），Shift+Enter 换行，随内容长高
+    const grow = (ta) => {
+      ta.style.height = 'auto';
+      ta.style.height = Math.min(ta.scrollHeight, 180) + 'px';
+    };
+    document.addEventListener('input', (e) => {
+      const ta = e.target;
+      if (!ta || ta.id !== 'ai-input') return;
+      S.draft = ta.value;
+      grow(ta);
+    });
+    document.addEventListener('keydown', (e) => {
+      const ta = e.target;
+      if (!ta || ta.id !== 'ai-input') return;
+      if (e.key !== 'Enter' || e.shiftKey || e.isComposing || e.keyCode === 229) return;
+      e.preventDefault();
+      const q = ta.value.trim();
+      if (!q || S.busy) return;
+      ta.value = '';
+      S.draft = '';
+      grow(ta);
+      send(q);
+    });
   }
 
-  root.ZipingAI = { panelHTML, entryHTML, bind, brief, read, probe, verify, unlock, status: () => S.status };
+  root.ZipingAI = { panelHTML, entryHTML, bind, brief, read, probe, verify, unlock, send, status: () => S.status };
 })(typeof window !== 'undefined' ? window : globalThis);

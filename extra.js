@@ -4,6 +4,7 @@
  'use strict';
  const GAN=Z.GAN,ZHI=Z.ZHI,mod=Z.mod;
  const POS=['年','月','日','时'];
+ const POS_EN=['year','month','day','hour'];
  const stemIdx=g=>GAN.indexOf(g),branchIdx=b=>ZHI.indexOf(b);
 
  /* ---------- 神煞 ---------- */
@@ -43,12 +44,56 @@
   {name:'红鸾',kind:'吉',from:'年支',basis:'子卯、丑寅、寅丑、卯子、辰亥、巳戌、午酉、未申、申未、酉午、戌巳、亥辰。',
    map:{'子':'卯','丑':'寅','寅':'丑','卯':'子','辰':'亥','巳':'戌','午':'酉','未':'申','申':'未','酉':'午','戌':'巳','亥':'辰'},lookup:'yearBranch',targets:'branch'},
   {name:'天喜',kind:'吉',from:'年支',basis:'红鸾对冲之位：子见酉、丑见申……依红鸾表推移六位。',
-   map:{'子':'酉','丑':'申','寅':'未','卯':'午','辰':'巳','巳':'辰','午':'卯','未':'寅','申':'丑','酉':'子','戌':'亥','亥':'戌'},lookup:'yearBranch',targets:'branch'}
+   map:{'子':'酉','丑':'申','寅':'未','卯':'午','辰':'巳','巳':'辰','午':'卯','未':'寅','申':'丑','酉':'子','戌':'亥','亥':'戌'},lookup:'yearBranch',targets:'branch'},
+  /* ---- V0.9.13 补足的常用神煞：只收口诀通行、无重大异说的项目 ---- */
+  {name:'国印贵人',kind:'吉',from:'日干',basis:'甲见戌、乙见亥、丙见丑、丁见寅、戊见丑、己见寅、庚见辰、辛见巳、壬见未、癸见申。',
+   map:{'甲':'戌','乙':'亥','丙':'丑','丁':'寅','戊':'丑','己':'寅','庚':'辰','辛':'巳','壬':'未','癸':'申'},lookup:'stem',targets:'branch'},
+  {name:'红艳煞',kind:'中性',from:'日干',basis:'甲午、乙午、丙寅、丁未、戊辰、己辰、庚戌、辛酉、壬子、癸申。亦有以年干查者，本页按日干一种口径。',
+   map:{'甲':'午','乙':'午','丙':'寅','丁':'未','戊':'辰','己':'辰','庚':'戌','辛':'酉','壬':'子','癸':'申'},lookup:'stem',targets:'branch'},
+  {name:'飞刃',kind:'凶',from:'日干（羊刃之冲）',basis:'阳干羊刃的对冲位：甲刃在卯故刃在酉、丙戊刃在午故在子、庚刃在酉故在卯、壬刃在子故在午。阴干不立此表，避免与羊刃异说混用。',
+   map:{'甲':'酉','丙':'子','戊':'子','庚':'卯','壬':'午'},lookup:'stem',targets:'branch'},
+  {name:'天医',kind:'吉',from:'月支退一位',basis:'月支前一位为天医：寅月见丑、卯月见寅，依次推移，丑月见子。',
+   map:{'寅':'丑','卯':'寅','辰':'卯','巳':'辰','午':'巳','未':'午','申':'未','酉':'申','戌':'酉','亥':'戌','子':'亥','丑':'子'},lookup:'monthBranch',targets:'branch'},
+  {name:'天罗地网',kind:'中性',from:'年支 / 日支',basis:'戌亥为天罗、辰巳为地网：年支或日支为戌则见亥、为亥则见戌；为辰则见巳、为巳则见辰。',
+   map:{'戌':'亥','亥':'戌','辰':'巳','巳':'辰'},lookup:'yearDayBranch',targets:'branch'},
+  {name:'天赦',kind:'吉',from:'季节与日柱',basis:'春戊寅、夏甲午、秋戊申、冬甲子。季节以月支定：寅卯辰春、巳午未夏、申酉戌秋、亥子丑冬。',
+   season:{春:['戊寅'],夏:['甲午'],秋:['戊申'],冬:['甲子']},scope:['day']},
+  {name:'魁罡',kind:'中性',from:'日柱',basis:'庚辰、庚戌、壬辰、戊戌四日为魁罡。旧说吉凶两论，须看身旺与否、是否见财官，不单凭一字断。',
+   self:['庚辰','庚戌','壬辰','戊戌'],scope:['day']},
+  {name:'阴差阳错',kind:'中性',from:'日柱 / 时柱',basis:'丙子、丁丑、戊寅、辛卯、壬辰、癸巳、丙午、丁未、戊申、辛酉、壬戌、癸亥。旧说主婚姻亲缘多周折，只作提醒。',
+   self:['丙子','丁丑','戊寅','辛卯','壬辰','癸巳','丙午','丁未','戊申','辛酉','壬戌','癸亥'],scope:['day','hour']},
+  {name:'十恶大败',kind:'凶',from:'日柱',basis:'甲辰、乙巳、丙申、丁亥、戊戌、己丑、庚辰、辛巳、壬申、癸亥。旧说与禄元被冲有关，须合全盘看，不可单断为灾。',
+   self:['甲辰','乙巳','丙申','丁亥','戊戌','己丑','庚辰','辛巳','壬申','癸亥'],scope:['day']},
+  {name:'孤鸾煞',kind:'凶',from:'日柱',basis:'乙巳、丁巳、辛亥、戊申、甲寅、丙午、戊午、壬子。旧说主婚迟或聚少离多，属提醒不属定论。',
+   self:['乙巳','丁巳','辛亥','戊申','甲寅','丙午','戊午','壬子'],scope:['day']},
+  {name:'金神',kind:'中性',from:'时柱',basis:'乙丑、己巳、癸酉三时为金神。旧说喜制伏、忌无制；本页只采「时上金神」一种口径，不并列日柱说。',
+   self:['乙丑','己巳','癸酉'],scope:['hour']},
+  {name:'四废',kind:'凶',from:'季节与日柱',basis:'春庚申辛酉、夏壬子癸亥、秋甲寅乙卯、冬丙午丁巳，取日柱干支俱绝于当季之意。',
+   season:{春:['庚申','辛酉'],夏:['壬子','癸亥'],秋:['甲寅','乙卯'],冬:['丙午','丁巳']},scope:['day']}
  ];
 
  function shensha(c){
   const ps=c.pillars,out=[];
   for(const r of SS_RULES){
+   // 整柱自判（魁罡、阴差阳错、十恶大败、孤鸾、金神）
+   if(r.self){
+     const scope=r.scope||POS_EN;
+     const found=[];
+     ps.forEach((p,i)=>{if(scope.includes(POS_EN[i])&&r.self.includes(p))found.push({pos:POS[i],char:p});});
+     if(found.length)out.push({name:r.name,kind:r.kind,basis:r.basis,from:r.from,query:r.self.join('、'),targets:scope.join('、')==='day'?'日柱本身':'该柱干支本身',found});
+     continue;
+   }
+   // 季节 + 日柱（天赦、四废）
+   if(r.season){
+     const mb=ps[1][1];
+     const season='寅卯辰'.includes(mb)?'春':'巳午未'.includes(mb)?'夏':'申酉戌'.includes(mb)?'秋':'冬';
+     const list=r.season[season]||[];
+     const scope=r.scope||['day'];
+     const found=[];
+     ps.forEach((p,i)=>{if(scope.includes(POS_EN[i])&&list.includes(p))found.push({pos:POS[i],char:p});});
+     if(found.length)out.push({name:r.name,kind:r.kind,basis:r.basis,from:`${r.from}（本盘${season}季）`,query:`${season}季：${list.join('、')}`,targets:'对应日柱',found});
+     continue;
+   }
    let keys=[];
    if(r.lookup==='stem')keys=[ps[2][0]];
    else if(r.lookup==='yearBranch')keys=[ps[0][1]];
@@ -66,6 +111,27 @@
    if(found.length)out.push({name:r.name,kind:r.kind,basis:r.basis,from:r.from,query:keys.join('、'),targets:[...targets].join(''),found});
   }
   return out;
+ }
+ /* 单柱查神煞：大运柱、流年柱不是原局四柱，整柱自判类（魁罡、金神等）
+    与季节类（天赦、四废）不适用，这里只用「由日干／年支／日支／月支取目标字」的查法。 */
+ function shenshaAt(c,pillar){
+  if(!pillar||pillar.length<2)return [];
+  const ps=c.pillars,hit=new Set();
+  for(const r of SS_RULES){
+   if(r.self||r.season||!r.map)continue;
+   let keys=[];
+   if(r.lookup==='stem')keys=[ps[2][0]];
+   else if(r.lookup==='yearBranch')keys=[ps[0][1]];
+   else if(r.lookup==='dayBranch')keys=[ps[2][1]];
+   else if(r.lookup==='yearDayBranch')keys=[ps[0][1],ps[2][1]];
+   else if(r.lookup==='monthBranch')keys=[ps[1][1]];
+   const targets=new Set();
+   keys.forEach(k=>{const v=r.map[k];if(v)[...v].forEach(ch=>targets.add(ch));});
+   if(!targets.size)continue;
+   if(r.targets!=='branch'&&targets.has(pillar[0]))hit.add(r.name);
+   if(targets.has(pillar[1]))hit.add(r.name);
+  }
+  return [...hit];
  }
  function shenshaSummary(list){
   return list.map(s=>`${s.name}（${s.found.map(f=>f.pos+f.char).join('、')}）`).join('；')||'本页所列神煞表中未见命中';
@@ -281,5 +347,5 @@
    limits:['调候部分按「寒暖燥湿」原则判断，不是《穷通宝鉴》逐条调候表的照录；逐条表各家版本互有出入。','通关只按十神两强相持做检出，是否真需通关还要看月令、根气与合冲是否已经化解。','任何「喜某行」的结论都须回到原局逐字核对，不能据此直接改职业、方位或投资。']};
  }
 
- return {shensha,shenshaSummary,SS_RULES,taiYuan,strengthScore,geju,GEJU_NAME,tenGodEnergy,monthLuck,monthPillarsFor,SEASON_WEIGHT,palaces,PALACE,annualFlags,threeMethods,SEASON_CLIMATE};
+ return {shensha,shenshaAt,shenshaSummary,SS_RULES,taiYuan,strengthScore,geju,GEJU_NAME,tenGodEnergy,monthLuck,monthPillarsFor,SEASON_WEIGHT,palaces,PALACE,annualFlags,threeMethods,SEASON_CLIMATE};
 });

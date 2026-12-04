@@ -13,11 +13,13 @@
      ai.config.json（已在 .gitignore 中，不会上传）
 */
 const http = require('node:http');
+const os = require('node:os');
 const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 
 const ROOT = __dirname;
+const kb = require('./kb.cjs');
 const PORT = Number(process.env.ZIPING_PORT || 4317);
 const LISTEN_HOST = process.env.ZIPING_HOST || '127.0.0.1';
 const PUBLIC = LISTEN_HOST !== '127.0.0.1' && LISTEN_HOST !== 'localhost';
@@ -35,13 +37,13 @@ function getPassages() {
 
 /* ---------- AI 托管配置 ---------- */
 const AI_FILE = process.env.ZIPING_AI_FILE ? path.resolve(process.env.ZIPING_AI_FILE) : path.join(ROOT, 'ai.config.json');
-const DEFAULT_TEMP = 0.7; // 网页不再暴露温度：由站长在服务端统一，避免有人把它调到 2 让批盘跑飞
+const DEFAULT_TEMP = 0.7; // 网页不暴露，服务端统一 // 网页不再暴露温度：由站长在服务端统一，避免有人把它调到 2 让批盘跑飞
 let aiCache = null;
 let aiCacheAt = 0;
 
 /* models 支持两种写法：
-     字符串        "gpt": "gpt_6.2sol"
-     对象          "gpt": { label, model, baseUrl?, apiKey? }
+     字符串        "deepseek": "deepseek-ai/DeepSeek-V4.1-Flash"
+     对象          "deepseek": { label, model, baseUrl?, apiKey? }
    带 baseUrl/apiKey 的条目可以指向不同的服务商——两档模型各走各的官方接口也能挂在同一个站点上。 */
 function readModels(file, pick, providerName) {
   const raw = file && file.models && typeof file.models === 'object' && !Array.isArray(file.models) ? file.models : null;
@@ -67,7 +69,7 @@ function readModels(file, pick, providerName) {
     out.push({
       id: 'default',
       label: providerName || '默认模型',
-      model: String(pick('ZIPING_AI_MODEL', 'model', 'gpt_6.2sol')).trim(),
+      model: String(pick('ZIPING_AI_MODEL', 'model', 'deepseek-ai/DeepSeek-V4.1-Flash')).trim(),
       baseUrl: '',
       apiKey: '',
     });
@@ -90,7 +92,7 @@ function aiConfig() {
     if (file[fileKey] !== undefined && file[fileKey] !== '') return file[fileKey];
     return fallback;
   };
-  const baseUrl = String(pick('ZIPING_AI_BASE', 'baseUrl', 'https://api.kodechicken.top/v1')).replace(/\/+$/, '');
+  const baseUrl = String(pick('ZIPING_AI_BASE', 'baseUrl', 'https://api.siliconflow.cn/v1')).replace(/\/+$/, '');
   const apiKey = String(pick('ZIPING_AI_KEY', 'apiKey', ''));
   const providerName = String(pick('ZIPING_AI_PROVIDER', 'providerName', ''));
   const options = readModels(file, pick, providerName).map((o) => ({
@@ -108,8 +110,14 @@ function aiConfig() {
     usable,
     defaultModel: def ? def.id : '',
     model: def ? def.model : '',
-    temperature: DEFAULT_TEMP,
-    maxTokens: Number(pick('ZIPING_AI_MAXTOKENS', 'maxTokens', 2400)),
+    temperature: (() => {
+      const v = pick('ZIPING_AI_TEMP', 'temperature', '');
+      if (v === '') return DEFAULT_TEMP;
+      if (v === null || v === 'null' || v === false) return null;
+      const n = Number(v);
+      return Number.isFinite(n) ? Math.max(0, Math.min(1.6, n)) : DEFAULT_TEMP;
+    })(),
+    maxTokens: Number(pick('ZIPING_AI_MAXTOKENS', 'maxTokens', 3600)),
     perMinute: Number(pick('ZIPING_AI_PERMIN', 'perMinute', 6)),
     dailyLimit: Number(pick('ZIPING_AI_DAILY', 'dailyLimit', 200)),
     timeout: Number(pick('ZIPING_AI_TIMEOUT', 'timeout', 120000)),
@@ -273,17 +281,23 @@ function readBody(req, limit = 96 * 1024) {
 }
 
 /* 只放行必要字段，顺带挡住「借用本接口当通用网关」的用法 */
+const MSG_MAX = 30; // 15 轮对话；超出的从最早的一轮开始丢，保留 system 与最近的内容
 function sanitizeMessages(input) {
   if (!Array.isArray(input) || !input.length) throw Object.assign(new Error('缺少对话内容'), { status: 400 });
-  if (input.length > 12) throw Object.assign(new Error('对话轮次过多'), { status: 400 });
+  let list = input;
+  if (list.length > MSG_MAX) {
+    const head = list.filter((m) => m && m.role === 'system').slice(0, 1);
+    const tail = list.filter((m) => !m || m.role !== 'system').slice(-(MSG_MAX - head.length));
+    list = [...head, ...tail];
+  }
   let total = 0;
-  const out = input.map((m) => {
+  const out = list.map((m) => {
     const role = ['system', 'user', 'assistant'].includes(m && m.role) ? m.role : 'user';
     const content = String((m && m.content) || '');
     total += content.length;
     return { role, content };
   });
-  if (total > 48000) throw Object.assign(new Error('对话内容过长'), { status: 413 });
+  if (total > 64000) throw Object.assign(new Error('对话内容过长，开一段新对话再问。'), { status: 413 });
   if (total < 2) throw Object.assign(new Error('对话内容为空'), { status: 400 });
   return out;
 }
@@ -303,6 +317,34 @@ async function aiStatus(res) {
       ? '本站已托管模型，直接提问即可，无需填写密钥。'
       : '服务端尚未配置密钥，可在「接口设置」里填你自己的。',
   });
+}
+
+/* 把站内资料检索结果并进 system：模型每次回答都先看到几段本站的原文口径。
+   只加在 system 末尾，不动历史消息；检索不到就原样返回。 */
+function knowledgeBlock(messages, cfg) {
+  if (cfg.knowledge === false) return '';
+  try {
+    const sys = messages.find((m) => m && m.role === 'system');
+    const users = messages.filter((m) => m && m.role === 'user');
+    const lastUser = users.length ? String(users[users.length - 1].content || '') : '';
+    if (!lastUser) return '';
+    // 盘面关键词也参与检索：问到「这张盘」时，四柱、格局、喜忌这些词能带回对应课程
+    const sysText = sys ? String(sys.content || '') : '';
+    const keyLines = sysText
+      .split('\n')
+      .filter((l) => /四柱|日主|格局|喜用|忌神|旺衰|神煞|大运/.test(l))
+      .join(' ')
+      .slice(0, 400);
+    const hits = kb.search(ROOT, lastUser + ' ' + keyLines, cfg.knowledgeTop || 6, cfg.knowledgeChars || 3000);
+    if (!hits.length) return '';
+    return (
+      '\n\n【本站资料摘录：以下是这个站自己的课程、术语与命例原文。' +
+      '回答时与这里的口径保持一致；与你的通用说法冲突时，以这里的口径为准并说明分歧，不必逐字引用出处。】\n' +
+      hits.map((h) => '· 〔' + h.kind + '·' + h.title + '〕' + h.text).join('\n')
+    );
+  } catch (err) {
+    return '';
+  }
 }
 
 async function aiChat(req, res) {
@@ -329,13 +371,21 @@ async function aiChat(req, res) {
   const rate = takeRate(clientIp(req));
   if (!rate.ok) return send(res, rate.status, { error: rate.error, code: 'rate' });
 
+  // 把本站资料并进 system（每次提问现取，不缓存问答）
+  const extra = knowledgeBlock(messages, cfg);
+  if (extra) {
+    const sys = messages.find((m) => m && m.role === 'system');
+    if (sys) sys.content = String(sys.content || '') + extra;
+  }
+
   const payload = {
     model: opt.model,
     messages,
-    temperature: cfg.temperature,
     max_tokens: cfg.maxTokens,
     stream: true,
   };
+  // 推理型模型（如 deepseek-reasoner）不收 temperature，设 null 就不发这个字段
+  if (cfg.temperature !== null) payload.temperature = cfg.temperature;
 
   let upstream;
   try {
@@ -456,7 +506,7 @@ const server = http.createServer(async (req, res) => {
     const cfg = aiConfig();
     return send(res, 200, {
       app: 'ziping-study',
-      version: '0.9.5',
+      version: '0.9.11',
       localOnly: !PUBLIC,
       aiConfigured: cfg.configured,
       aiModel: cfg.configured ? cfg.model : null,
@@ -508,6 +558,8 @@ const server = http.createServer(async (req, res) => {
       '/extra.js',
       '/tables.js',
       '/styles.css',
+      '/mobile.css',
+      '/mobile.js',
     ].includes(pathname) ||
     /^\/books\/BK0[1-7]\.js$/.test(pathname) ||
     /^\/assets\/[a-zA-Z0-9_.-]+$/.test(pathname) ||
@@ -549,8 +601,20 @@ server.listen(PORT, LISTEN_HOST, () => {
   const aiLine = cfg.configured
     ? `AI 批盘：已托管（${cfg.usable.map((o) => `${o.label}→${o.model}`).join('、')}），访问本站的设备无需填密钥，每人每分钟 ${cfg.perMinute} 次、每天 ${cfg.dailyLimit} 次。`
     : 'AI 批盘：未配置密钥。想让它对所有访问者可用，请按「AI部署说明.md」填 ai.config.json。';
+  let lanLine = '';
+  if (PUBLIC) {
+    const nets = os.networkInterfaces();
+    const addrs = [];
+    for (const list of Object.values(nets)) {
+      for (const n of list || []) {
+        if (n.family === 'IPv4' && !n.internal) addrs.push(n.address);
+      }
+    }
+    if (addrs.length) lanLine = `手机访问（同一 Wi-Fi）：${addrs.map((a) => `http://${a}:${PORT}`).join('   ')}
+`;
+  }
   console.log(
-    `子平研习已启动：${url}\n监听地址：${LISTEN_HOST}${PUBLIC ? '（局域网／公网可访问）' : '（仅本机）'}\n${aiLine}\n关闭此窗口将停止本机服务；直接打开index.html仍可离线阅读。\n出生资料在浏览器本机计算，本服务不记录出生输入。`
+    `子平研习（移动版）已启动：${url}\n监听地址：${LISTEN_HOST}${PUBLIC ? '（局域网／公网可访问）' : '（仅本机）'}\n${lanLine}${aiLine}\n关闭此窗口将停止本机服务；直接打开index.html仍可离线阅读。\n出生资料在浏览器本机计算，本服务不记录出生输入。`
   );
   if (process.argv.includes('--open')) openBrowser(url);
 });

@@ -17,7 +17,35 @@
  const state={route:'chart',input:{...demo},draft:{...demo},chart:null,error:'',luckIndex:0,annualYear:null,lesson:'L01',completed:storage.read('completed',[]),notes:storage.read('notes',{}),saved:storage.read('saved',[]),steps:storage.read('steps',[]),work:storage.read('work',{}),workStep:0,libraryBook:'',libraryQ:'',libraryOffset:0,libraryResults:[],libraryTotal:0,serverLibrary:false,libraryLoading:false};
  Object.assign(state,{readerBook:'',readerAt:0,readerError:'',learnMode:'lesson',practiceId:'winter-m',practiceMode:'guided'});
  let toastTimer;
- function toast(s){$('#toast').textContent=s;$('#toast').classList.add('visible');clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('#toast').classList.remove('visible'),2700);}
+ /* 页面内嵌版本号：与服务端 /api/health 的 version 比对。
+   不一致说明站长刚改过文件，而这个标签页还在用旧样式，提示刷新。 */
+const PAGE_VERSION='0.9.11';
+let verNudged=false;
+function versionBar(serverVer){
+  if(document.getElementById('version-bar'))return;
+  const el=document.createElement('div');
+  el.id='version-bar';
+  el.className='on';
+  el.innerHTML='<span>页面有更新（'+serverVer+'），刷新后生效</span><button type="button" data-reload>刷新</button><button type="button" class="ver-x" data-dismiss aria-label="关闭">×</button>';
+  document.body.appendChild(el);
+  el.querySelector('[data-reload]').addEventListener('click',()=>location.reload());
+  el.querySelector('[data-dismiss]').addEventListener('click',()=>el.remove());
+}
+async function versionCheck(){
+  if(verNudged)return;
+  try{
+    const r=await fetch('/api/health',{cache:'no-store'});
+    if(!r.ok)return;
+    const j=await r.json();
+    if(j.version&&String(j.version)!==PAGE_VERSION){verNudged=true;versionBar(String(j.version));}
+  }catch{}
+}
+function versionGuard(){
+  setTimeout(versionCheck,5000);
+  setInterval(versionCheck,60000);
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden)versionCheck();});
+}
+function toast(s){$('#toast').textContent=s;$('#toast').classList.add('visible');clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('#toast').classList.remove('visible'),2700);}
  function head(title,sub,eyebrow='ZIPING · STUDY',actions=''){return `<div class="page-heading"><div><div class="eyebrow">${eyebrow}</div><h1>${title}</h1><p class="subtitle">${sub}</p></div><div class="heading-actions">${actions}</div></div>`;}
  const btn=(text,action,primary=false,extra='')=>`<button class="button ${primary?'primary':''}" data-action="${action}" ${extra}>${text}</button>`;
  const tag=(text,type='')=>`<span class="tag ${type}">${text}</span>`;
@@ -57,7 +85,7 @@
    return `<div class="place-hit ok"><b>已匹配：${esc(hit.name||hit.matchedBy)}</b><span>东经 ${hit.lon.toFixed(4)}° ／ 北纬 ${hit.lat.toFixed(4)}° · ${esc(hit.tz)} · ${esc(hit.levelText)}${hit.geo?from:` · ${esc(hit.matchedBy)}`}</span>${warn}</div>`;
  }
  function formHTML(){const i=state.draft;
-   return `<div><section class="card input-card"><div class="card-head"><h2 class="card-title">出生信息</h2><span class="card-kicker">建立一张命盘</span></div><form id="birth-form" class="form-body" novalidate>
+   return `<div class="input-pane"><section class="card input-card"><div class="card-head"><h2 class="card-title">出生信息</h2><span class="card-kicker">建立一张命盘</span></div><form id="birth-form" class="form-body" novalidate>
    ${state.error?`<div class="error-box" role="alert">${esc(state.error)}</div>`:''}
    ${field('命盘称呼',`<input name="name" aria-label="命盘称呼" value="${esc(i.name)}" maxlength="30" placeholder="为这张命盘取个名字">`,'可不填')}
    ${field('传统男女参数',`<div class="segmented"><button type="button" data-gender="male" class="${i.gender==='male'?'selected':''}" aria-pressed="${i.gender==='male'}">男 · 乾造</button><button type="button" data-gender="female" class="${i.gender==='female'?'selected':''}" aria-pressed="${i.gender==='female'}">女 · 坤造</button></div>`)}
@@ -126,7 +154,7 @@
  function chartTable(c){
    const labels=['年柱','月柱','日柱','时柱'],th=k=>`<td class="term" title="${esc(TERMS[k]||'')}">${k}</td>`;
    const ss=X.shensha(c),pos=['年','月','日','时'];
-   const ssAt=pos.map((p,i)=>ss.filter(r=>r.found.some(f=>f.pos===p+'干'||f.pos===p+'支')).map(r=>r.name));
+   const ssAt=pos.map((p,i)=>ss.filter(r=>r.found.some(f=>f.pos===p+'干'||f.pos===p+'支'||f.pos===p)).map(r=>r.name));
    return `<table class="chart-table" aria-label="四柱命盘"><thead><tr><th>四柱</th>${labels.map((x,i)=>`<th class="${i===2?'day-col':''}">${x}</th>`).join('')}</tr></thead><tbody>
    <tr class="gods">${th('主星')}${c.details.map((p,i)=>`<td class="${i===2?'day-col':''}">${i===2?'日主 · '+(c.input.gender==='male'?'乾':'坤'):p.god}</td>`).join('')}</tr>
    <tr class="stems">${th('天干')}${c.details.map((p,i)=>`<td class="${cls(p.element)} ${i===2?'day-col':''}">${p.stem}</td>`).join('')}</tr>
@@ -137,13 +165,103 @@
    <tr>${th('自坐')}${c.details.map((p,i)=>`<td class="${i===2?'day-col':''}">${Z.lifeOf(p.stem,p.branch)}</td>`).join('')}</tr>
    <tr>${th('空亡')}${c.details.map((p,i)=>`<td class="${i===2?'day-col':''}">${p.void}</td>`).join('')}</tr>
    <tr>${th('纳音')}${c.details.map((p,i)=>`<td class="${i===2?'day-col':''}">${p.nayin}</td>`).join('')}</tr>
-   <tr>${th('神煞')}${ssAt.map((list,i)=>`<td class="${i===2?'day-col':''}"><span class="ss-inline">${list.length?list.map(n=>`<em>${esc(n)}</em>`).join(''):'—'}</span></td>`).join('')}</tr>
+   <tr>${th('神煞')}${ssAt.map((list,i)=>`<td class="${i===2?'day-col':''}"><span class="ss-inline">${list.length?list.map(n=>`<em>${esc(String(n).replace(/（[^）]*）/g,''))}</em>`).join(''):'—'}</span></td>`).join('')}</tr>
    </tbody></table>`;
  }
  function chartViewTabs(){
-   return `<div class="chart-view-tabs" role="tablist"><button type="button" role="tab" data-chart-view="basic" class="${state.chartView!=='pro'?'on':''}" aria-selected="${state.chartView!=='pro'}">基本排盘</button><button type="button" role="tab" data-chart-view="pro" class="${state.chartView==='pro'?'on':''}" aria-selected="${state.chartView==='pro'}">专业细盘</button><span class="cvt-hint">${state.chartView==='pro'?'六柱并列：流年、大运与原局四柱':'四柱、藏干、副星、星运、自坐、空亡、纳音、神煞'}</span></div>`;
- }
- const SIXTY=Array.from({length:60},(_,i)=>Z.GAN[i%10]+Z.ZHI[i%12]);
+    const VIEWS=[['basic','基本排盘'],['pro','专业细盘'],['notes','断事笔记']];
+    const HINT={basic:'四柱、藏干、副星、星运、自坐、空亡、纳音、神煞',pro:'六柱并列：流年、大运与原局四柱',notes:'把命主自己确认过的经历记下来，与盘面对照'};
+    const cur=VIEWS.some(v=>v[0]===state.chartView)?state.chartView:'basic';
+    return `<div class="chart-view-tabs" role="tablist">${VIEWS.map(([k,label])=>`<button type="button" role="tab" data-chart-view="${k}" class="${cur===k?'on':''}" aria-selected="${cur===k}">${label}</button>`).join('')}<span class="cvt-hint">${HINT[cur]}</span></div>`;
+  }
+  /* 三个视图共用一个容器：换视图只换 #chart-body，不重绘整页 */
+  function chartBodyHTML(c){
+    if(!c)return '';
+    if(state.chartView==='pro')return chartTablePro(c)+luckStartHTML(c)+stripsHTML(c);
+    if(state.chartView==='notes')return notesHTML(c);
+    return chartTable(c);
+  }
+  function repaintChartBody(){
+    const body=$('#chart-body');
+    if(body&&state.chart)body.innerHTML=chartBodyHTML(state.chart);
+  }
+  /* ===== 断事笔记：命主反馈 =====
+     只写进本机 localStorage，按盘分键，不上传；写的是时间与事件，不是评价。 */
+  const NOTE_FIELDS=[
+    ['career','职业','做过的行业、岗位，各做多久'],
+    ['edu','学历','最高学历、专业、就读年份'],
+    ['wealth','财富','收入水平、积蓄、投资得失'],
+    ['marriage','婚姻','婚恋时间、配偶情况、聚散'],
+    ['health','健康状态','长期病症、手术、意外'],
+    ['kin','六亲状况','父母、兄弟、子女的主要情况'],
+  ];
+  function notesKey(c){
+    return [c.pillars.join(''),c.input.gender,c.input.name||'',c.civil].join('|');
+  }
+  function loadNotes(c){
+    const k=notesKey(c);
+    if(state.feedback&&state.feedbackKey===k)return state.feedback;
+    const all=storage.read('chartNotes',{});
+    const d=all[k]&&typeof all[k]==='object'?all[k]:{};
+    state.feedback={fields:d.fields&&typeof d.fields==='object'?d.fields:{},events:Array.isArray(d.events)?d.events:[],updated:d.updated||''};
+    state.feedbackKey=k;
+    return state.feedback;
+  }
+  function notesHTML(c){
+    const d=loadNotes(c);
+    const tab=state.feedbackTab==='master'?'master':'owner';
+    const lucks=c.luck.rows.slice(0,8).map(r=>r.pillar).join(' ');
+    return `<div class="notes-view">
+      <div class="notes-hero">
+        <div class="notes-hero-line"><span class="notes-gender">${c.input.gender==='male'?'乾造':'坤造'}</span><strong class="notes-pillars">${c.pillars.join(' ')}</strong></div>
+        <div class="notes-lucks">大运 ${lucks}</div>
+      </div>
+      <div class="notes-switch" role="tablist">
+        <button type="button" role="tab" data-notes-tab="owner" class="${tab==='owner'?'on':''}" aria-selected="${tab==='owner'}">命主反馈</button>
+        <button type="button" role="tab" data-notes-tab="master" class="${tab==='master'?'on':''}" aria-selected="${tab==='master'}">师傅点评</button>
+      </div>
+      ${tab==='master'?notesMasterHTML():notesOwnerHTML(d)}
+    </div>`;
+  }
+  function notesOwnerHTML(d){
+    const f=d.fields||{};
+    const events=d.events||[];
+    return `<div class="notes-body">
+      <p class="notes-lead">只记确认过的经历。「哪一年、发生了什么」比评价有用——盘面能对上的是时间与事件类型，不是感受。</p>
+      <div class="notes-fields">${NOTE_FIELDS.map(([k,label,hint])=>`<label class="notes-field"><span>${label}</span><textarea data-feedback="${k}" rows="2" placeholder="${esc(hint)}">${esc(f[k]||'')}</textarea></label>`).join('')}</div>
+      <div class="notes-events">
+        <div class="notes-events-head"><h4>关键事件反馈记录</h4><button type="button" class="button small" data-note-add>＋ 添加一条</button></div>
+        <div class="notes-event-list">${events.length?events.map((ev,i)=>`<div class="notes-event"><input data-event-year="${i}" value="${esc(ev.year||'')}" placeholder="年份" inputmode="numeric" maxlength="9" aria-label="事件年份"><input data-event-text="${i}" value="${esc(ev.text||'')}" placeholder="发生了什么：换工作、结婚、生病…" aria-label="事件描述"><button type="button" class="notes-event-del" data-note-del="${i}" aria-label="删除这条">×</button></div>`).join(''):'<p class="notes-empty">还没有记录。点「添加一条」写下第一件事。</p>'}</div>
+      </div>
+      <div class="notes-foot"><button type="button" class="button primary" data-note-save>保存反馈</button><span class="notes-saved" id="notes-saved">${d.updated?'已保存 '+esc(d.updated):'尚未保存 · 输入后自动存本机'}</span></div>
+    </div>`;
+  }
+  function notesMasterHTML(){
+    return `<div class="notes-body"><div class="notes-master">
+      <h4>这里没有真人师傅席位</h4>
+      <p>本站不提供「师傅点评」。可行的替代是两条：一是把上面的命主反馈写实，回到详批逐条对照——哪一年、哪类事、盘上是哪个条件在动；二是把这盘交给 AI，让它按盘面结构给一份机器判读，但它的结论同样要你自己核。</p>
+      <p class="micro-note">命主反馈只存这台设备的浏览器里，不上传，也不进 AI 的请求。</p>
+      <div class="notes-master-actions"><a class="button primary" href="#ai">✦ 去 AI 批盘</a><a class="button" href="#analysis">看八字详批 →</a></div>
+    </div></div>`;
+  }
+  let notesTimer=null;
+  function saveNotes(silent){
+    const c=state.chart;
+    if(!c||!state.feedback||state.feedbackKey!==notesKey(c))return;
+    const d=state.feedback;
+    d.updated=new Date().toLocaleString('zh-CN',{hour12:false}).replace(/\//g,'-').slice(0,16);
+    const all=storage.read('chartNotes',{});
+    all[notesKey(c)]=d;
+    storage.write('chartNotes',all);
+    const tag=$('#notes-saved');
+    if(tag)tag.textContent='已保存 '+d.updated;
+    if(!silent)toast('反馈已存在本机。');
+  }
+  function queueSaveNotes(){
+    clearTimeout(notesTimer);
+    notesTimer=setTimeout(()=>saveNotes(true),1200);
+  }
+  const SIXTY=Array.from({length:60},(_,i)=>Z.GAN[i%10]+Z.ZHI[i%12]);
  const NAYIN=['海中金','炉中火','大林木','路旁土','剑锋金','山头火','涧下水','城头土','白蜡金','杨柳木','泉中水','屋上土','霹雳火','松柏木','长流水','沙中金','山下火','平地木','壁上土','金箔金','覆灯火','天河水','大驿土','钗钏金','桑柘木','大溪水','沙中土','天上火','石榴木','大海水'];
  function nayinOf(p){const i=SIXTY.indexOf(p);return i<0?'—':NAYIN[Math.floor(i/2)];}
  function voidOf(p){const i=SIXTY.indexOf(p);if(i<0)return '—';const k=Math.floor(i/10)*10;return SIXTY[(k+10)%60][1]+SIXTY[(k+11)%60][1];}
@@ -162,19 +280,21 @@
    const cell=(col,content,extra='')=>`<td class="${extra}${col.i===2?' day-col':''}">${content}</td>`;
    const th=k=>`<td class="term">${k}</td>`;
    const ss=X.shensha(c),pos=['年','月','日','时'];
-   const ssAt=pos.map((p,i)=>ss.filter(r=>r.found.some(f=>f.pos===p+'干'||f.pos===p+'支')).map(r=>r.name));
+   const ssAt=pos.map((p,i)=>ss.filter(r=>r.found.some(f=>f.pos===p+'干'||f.pos===p+'支'||f.pos===p)).map(r=>r.name));
+   /* 原局四柱用完整结果（含整柱自判与季节类）；大运、流年柱只用字位查法 */
+   const ssFor=col=>col.kind==='natal'?ssAt[col.i]:(X.shenshaAt?X.shenshaAt(c,col.pillar):[]);
    return `<div class="pro-head"><span>第${li+1}步大运 ${row.pillar}（${row.year}起）</span><span>${year} 年 ${Z.annual(year)}</span><span>流月按节气，流年按立春</span></div>
    <div class="pro-wrap"><table class="chart-table pro-table" aria-label="专业细盘"><thead><tr><th>项目</th>${cols.map(col=>`<th class="${col.kind==='moving'?'pro-moving':''}${col.i===2?' day-col':''}">${col.label}</th>`).join('')}</tr></thead><tbody>
    <tr>${th('主星')}${cols.map(col=>cell(col,col.kind==='natal'&&col.i===2?'元'+(c.input.gender==='male'?'男':'女'):esc(Z.god(c.dayMaster,col.pillar[0])))).join('')}</tr>
    <tr class="stems">${th('天干')}${cols.map(col=>cell(col,`<span class="${cls(Z.element(col.pillar[0]))}">${col.pillar[0]}</span>`)).join('')}</tr>
    <tr class="branches">${th('地支')}${cols.map(col=>cell(col,`<span class="${cls(branchElement(col.pillar[1]))}">${col.pillar[1]}</span>`)).join('')}</tr>
-   <tr>${th('藏干')}${cols.map(col=>cell(col,Z.HIDDEN[Z.ZHI.indexOf(col.pillar[1])].split('').map(st=>`<span class="hidden-stem ${cls(Z.element(st))}">${st}</span>`).join(''))).join('')}</tr>
+   <tr>${th('藏干')}${cols.map(col=>cell(col,Z.HIDDEN[Z.ZHI.indexOf(col.pillar[1])].split('').map(st=>`<span class="hidden-stem ${cls(Z.element(st))}">${st}</span>`).join(''),'hidden-cell')).join('')}</tr>
    <tr>${th('副星')}${cols.map(col=>cell(col,`<span class="sub-gods">${Z.HIDDEN[Z.ZHI.indexOf(col.pillar[1])].split('').map(st=>`<em>${esc(Z.god(c.dayMaster,st))}</em>`).join('')}</span>`)).join('')}</tr>
    <tr>${th('星运')}${cols.map(col=>cell(col,esc(Z.lifeOf(c.dayMaster,col.pillar[1])))).join('')}</tr>
    <tr>${th('自坐')}${cols.map(col=>cell(col,esc(Z.lifeOf(col.pillar[0],col.pillar[1])))).join('')}</tr>
    <tr>${th('空亡')}${cols.map(col=>cell(col,voidOf(col.pillar))).join('')}</tr>
    <tr>${th('纳音')}${cols.map(col=>cell(col,nayinOf(col.pillar))).join('')}</tr>
-   <tr>${th('神煞')}${cols.map(col=>cell(col,col.kind==='natal'?`<span class="ss-inline">${ssAt[col.i].length?ssAt[col.i].map(n=>`<em>${esc(n)}</em>`).join(''):'—'}</span>`:'<span class="muted">—</span>')).join('')}</tr>
+   <tr>${th('神煞')}${cols.map(col=>{const list=ssFor(col);return cell(col,`<span class="ss-inline">${list.length?list.map(n=>`<em>${esc(String(n).replace(/（[^）]*）/g,''))}</em>`).join(''):'—'}</span>`);}).join('')}</tr>
    </tbody></table></div>`;
  }
  function luckStartHTML(c){
@@ -182,8 +302,7 @@
    const next=rows[li+1];
    return `<div class="luck-start"><div><b>起运</b><span>出生后 ${c.luck.years} 年 ${c.luck.months} 个月 ${c.luck.days} 天 ${c.luck.hours} 时</span></div><div><b>交运</b><span>${row.year} 年 ${esc(localString(row.startUTC))}${next?`；下一步 ${next.year} 年`:'（第八步之后不再列）'}</span></div><div><b>顺逆</b><span>${c.luck.forward?'阳男阴女顺排':'阴男阳女逆排'}</span></div><div><b>年岁</b><span>当前第 ${li+1} 步 · 约 ${row.age} 周岁起</span></div></div>`;
  }
- function stripsHTML(c){
-   const rows=c.luck.rows,li=Math.min(state.luckIndex||0,rows.length-1),row=rows[li];
+ function stripsHTML(c){    const rows=(window.ZipingReading&&window.ZipingReading.eightLuck?window.ZipingReading.eightLuck(c):null)||c.luck.rows,li=Math.min(state.luckIndex||0,rows.length-1),row=rows[li];
    const year=Number(state.annualYear)||new Date().getFullYear();
    const months=X.monthLuck(year);
    return `<div class="strip-block"><div class="strip-head"><b>大运</b><span>点一步换看</span></div><div class="strip luck-strip">${rows.slice(0,8).map((r,i)=>`<button type="button" class="strip-cell ${i===li?'on':''}" data-luck-index="${i}"><em>${r.pillar}</em><span>${r.age}岁</span><small>${r.year}</small></button>`).join('')}</div></div>
@@ -227,7 +346,7 @@
    const ss=X.shensha(c);
    const kindClass=k=>k==='吉'?'good':k==='凶'?'bad':'neutral';
    return `<section class="card"><div class="card-head"><h2 class="card-title">神煞</h2><span class="card-kicker">共命中 ${ss.length} 组</span></div>
-   ${ss.length?`<div class="ss-grid">${ss.map(s=>`<div class="ss-item ${kindClass(s.kind)}"><div class="ss-top"><b>${esc(s.name)}</b><span>${esc(s.kind)}</span></div><div class="ss-hit">${s.found.map(f=>`<i>${esc(f.pos)}${esc(f.char)}</i>`).join('')}</div><p>查${esc(s.from)}：${esc(s.query)} → 见 ${esc(s.targets)}</p><small>${esc(s.basis)}</small></div>`).join('')}</div>`:'<p class="micro-note">本页所列 18 组神煞未见命中；这不代表命盘另有缺陷，神煞本非主体。</p>'}
+   ${ss.length?`<div class="ss-grid">${ss.map(s=>`<div class="ss-item ${kindClass(s.kind)}"><div class="ss-top"><b>${esc(s.name)}</b><span>${esc(s.kind)}</span></div><div class="ss-hit">${s.found.map(f=>`<i>${esc(f.pos)}${esc(f.char)}</i>`).join('')}</div><p>查${esc(s.from)}：${esc(s.query)} → 见 ${esc(s.targets)}</p><small>${esc(s.basis)}</small></div>`).join('')}</div>`:'<p class="micro-note">本页所列 ${X.SS_RULES.length} 组神煞未见命中；这不代表命盘另有缺陷，神煞本非主体。</p>'}
    <p class="micro-note">神煞是辅助标记：同一字在不同查法下吉凶相反，古籍亦主张「以神煞为辅，不可专恃」。这里只记录查法命中的位置，不把某个煞直接读成灾祸，也不把某个贵人读成必然得助。<a href="#learn/L24">→ L24 辅助信息的边界</a></p></section>`;
  }
  /* 两套旺衰口径的统一呈现：加权试算给分，规则初筛给标签。
@@ -565,7 +684,7 @@
    const c=state.chart;
    if(state.error)return `<div class="card empty"><h3>还不能起盘</h3><p>${esc(state.error)}</p></div>`;
    if(!c)return `<div class="card empty"><h3>从一张命盘开始</h3><p>填写出生信息，选择计算口径后起盘。</p></div>`;
-   return `${!c?'<div class="card empty"><h3>从一张命盘开始</h3><p>填写出生信息，选择计算口径后起盘。</p></div>':c.unknownTime?unknownHTML(c):`<div class="results-column">${warningHTML(c)}<section class="card"><div class="chart-summary"><div><h2>${esc(c.input.name)} ${tag(c.input.gender==='male'?'乾造':'坤造')}${c.input.demo?tag('教学示范','green'):''}</h2><div class="chart-meta"><span>公历 <b>${esc(c.civil.slice(0,16))}</b></span><span>${esc(c.input.place)} · ${esc(c.input.timezone)}</span></div><div class="chart-meta"><span>农历 ${esc(c.lunar)} <span title="按同一瞬间的北京时间日期展示">（UTC+8）</span></span></div></div><span class="tag green">本机计算</span></div><div class="chart-settings"><span>${clockName(c)}</span><span>${Number(c.input.dayBoundary)===23?'23点':'0点'}换日</span><span>立春换年 · 十二节换月</span></div>${chartViewTabs()}<div id="chart-body">${state.chartView==='pro'?chartTablePro(c)+luckStartHTML(c)+stripsHTML(c):chartTable(c)}</div><div class="chart-caption"><span>日时计算读数：${esc(c.clock)}${c.input.clock==='true'?' · 均时差 '+c.correction.toFixed(2)+'分':''}</span><button class="text-button" data-action="calculation-details">计算依据 ↗</button></div></section>${solarCard(c)}${luckHTML(c)}<div class="below-grid">${elementsHTML(c)}${relationsHTML(c)}</div><div class="below-grid">${strengthScoreCard(c)}${gejuCard(c)}</div><div class="below-grid">${shenshaCard(c)}${energyCard(c)}</div><div class="below-grid">${palaceCard(c)}${threeMethodsCard(c)}</div>${checklistHTML(c)}<div class="analysis-cta"><div><h3>从命盘，读到命理</h3><p>分清计算事实与传统解释，按步骤展开这张命盘。</p></div><div class="actions"><a href="#analysis" class="button primary">查看八字详批 →</a><a href="#ai" class="button ai-jump">✦ AI 批盘</a></div></div></div>`}`;
+   return `${!c?'<div class="card empty"><h3>从一张命盘开始</h3><p>填写出生信息，选择计算口径后起盘。</p></div>':c.unknownTime?unknownHTML(c):`<div class="results-column">${warningHTML(c)}<section class="card"><div class="chart-summary"><div><h2>${esc(c.input.name)} ${tag(c.input.gender==='male'?'乾造':'坤造')}${c.input.demo?tag('教学示范','green'):''}</h2><div class="chart-meta"><span>公历 <b>${esc(c.civil.slice(0,16))}</b></span><span>${esc(c.input.place)} · ${esc(c.input.timezone)}</span></div><div class="chart-meta"><span>农历 ${esc(c.lunar)} <span title="按同一瞬间的北京时间日期展示">（UTC+8）</span></span></div></div><span class="tag green">本机计算</span></div><div class="chart-settings"><span>${clockName(c)}</span><span>${Number(c.input.dayBoundary)===23?'23点':'0点'}换日</span><span>立春换年 · 十二节换月</span></div>${chartViewTabs()}<div id="chart-body">${chartBodyHTML(c)}</div><div class="chart-caption"><span>日时计算读数：${esc(c.clock)}${c.input.clock==='true'?' · 均时差 '+c.correction.toFixed(2)+'分':''}</span><button class="text-button" data-action="calculation-details">计算依据 ↗</button></div></section>${solarCard(c)}${luckHTML(c)}<div class="below-grid">${elementsHTML(c)}${relationsHTML(c)}</div><div class="below-grid">${strengthScoreCard(c)}${gejuCard(c)}</div><div class="below-grid">${shenshaCard(c)}${energyCard(c)}</div><div class="below-grid">${palaceCard(c)}${threeMethodsCard(c)}</div>${checklistHTML(c)}<div class="analysis-cta"><div><h3>从命盘，读到命理</h3><p>分清计算事实与传统解释，按步骤展开这张命盘。</p></div><div class="actions"><a href="#analysis" class="button primary">查看八字详批 →</a><a href="#ai" class="button ai-jump">✦ AI 批盘</a></div></div></div>`}`;
  }
  function chartHTML(){
    return head('八字排盘','由出生信息起盘，让每一个干支都有据可循。','CHART · 四柱八字',btn('↻ 载入示例','demo')+btn('↓ 导出命盘','export-json')+btn('＋ 保存命盘','save',true))+`<div class="two-col">${formHTML()}<div id="chart-results">${chartResultsHTML()}</div></div>`;
@@ -669,9 +788,13 @@
    const el=e.target.closest('button,a');if(!el)return;
    if(el.closest('.mobile-more'))el.closest('details').removeAttribute('open');
    if(el.dataset.action){e.preventDefault();actions(el.dataset.action);}
-   if(el.dataset.chartView){state.chartView=el.dataset.chartView;storage.write('chartView',state.chartView);const body=$('#chart-body');if(body)body.innerHTML=state.chartView==='pro'?chartTablePro(state.chart)+luckStartHTML(state.chart)+stripsHTML(state.chart):chartTable(state.chart);const tabs=document.querySelectorAll('[data-chart-view]');tabs.forEach(b=>{const on=b.dataset.chartView===state.chartView;b.classList.toggle('on',on);b.setAttribute('aria-selected',on);});return;}
-   if(el.dataset.luckIndex!==undefined){state.luckIndex=Number(el.dataset.luckIndex);state.annualYear=null;const body=$('#chart-body');if(body&&state.chart)body.innerHTML=chartTablePro(state.chart)+luckStartHTML(state.chart)+stripsHTML(state.chart);return;}
-   if(el.dataset.annualYear!==undefined){state.annualYear=Number(el.dataset.annualYear);const body=$('#chart-body');if(body&&state.chart)body.innerHTML=chartTablePro(state.chart)+luckStartHTML(state.chart)+stripsHTML(state.chart);return;}
+   if(el.dataset.notesTab){state.feedbackTab=el.dataset.notesTab==='master'?'master':'owner';repaintChartBody();return;}
+   if(el.dataset.noteAdd!==undefined){const d=state.feedback;if(!d)return;d.events=d.events||[];d.events.push({year:'',text:''});repaintChartBody();return;}
+   if(el.dataset.noteDel!==undefined){const d=state.feedback;if(!d||!d.events)return;d.events.splice(Number(el.dataset.noteDel),1);saveNotes(true);repaintChartBody();return;}
+   if(el.dataset.noteSave!==undefined){saveNotes(false);return;}
+   if(el.dataset.chartView){state.chartView=el.dataset.chartView;storage.write('chartView',state.chartView);repaintChartBody();const tabs=document.querySelectorAll('[data-chart-view]');tabs.forEach(b=>{const on=b.dataset.chartView===state.chartView;b.classList.toggle('on',on);b.setAttribute('aria-selected',on);});return;}
+   if(el.dataset.luckIndex!==undefined){state.luckIndex=Number(el.dataset.luckIndex);state.annualYear=null;if(state.chartView!=='pro')state.chartView='pro';repaintChartBody();return;}
+   if(el.dataset.annualYear!==undefined){state.annualYear=Number(el.dataset.annualYear);if(state.chartView!=='pro')state.chartView='pro';repaintChartBody();return;}
    if(el.dataset.gender){state.draft={...getForm(),gender:el.dataset.gender};calc(state.draft);render();}
    if(el.dataset.clock){state.draft={...getForm(),clock:el.dataset.clock};calc(state.draft);render();toast(el.dataset.clock==='true'?'已按出生地真太阳时定时辰。':el.dataset.clock==='mean'?'已按地方平太阳时定时辰（不含均时差）。':'已按出生地钟表时定时辰，不做太阳时校正。');}
    if(el.dataset.calendar){const old=getForm();if(old.calendar!==el.dataset.calendar){try{if(el.dataset.calendar==='lunar'){const a=Z.calendarDate(old),l=Solar.fromYmd(...a.slice(0,3)).getLunar();old.date=`${l.getYear()}-${String(Math.abs(l.getMonth())).padStart(2,'0')}-${String(l.getDay()).padStart(2,'0')}`;old.leap=l.getMonth()<0;}else{const a=Z.calendarDate(old);old.date=Z.formatWall(Z.wallStamp(a)).slice(0,10);old.leap=false;}}catch{toast('原日期无效，切换后请重新输入日期。');}old.calendar=el.dataset.calendar;}state.draft=old;render();}
@@ -728,7 +851,11 @@
    }
    if(e.target.id==='import-file'&&e.target.files[0]){try{const file=e.target.files[0];if(file.size>2e6)throw Error('文件过大，请导入本网页的JSON备份。');const data=JSON.parse(await file.text());let inputs;if(data.format==='ziping-chart-v1')inputs=[data.input];else if(data.format==='ziping-backup-v1'&&Array.isArray(data.records))inputs=data.records.map(r=>r.input);else throw Error('不是本网页支持的备份格式。');if(inputs.length>200)throw Error('一次最多导入200张命盘。');const fresh=inputs.map(i=>{if(typeof i?.name!=='string'||i.name.length>100||typeof i?.date!=='string')throw Error('备份字段不完整。');Z.calculate(i);return {id:crypto.randomUUID(),input:i,savedAt:new Date().toISOString()};});state.saved=[...fresh,...state.saved];storage.write('saved',state.saved);render();toast('已导入'+fresh.length+'张命盘，并按当前引擎核验。');}catch(err){toast('导入失败：'+err.message);}}
  });
- document.addEventListener('input',e=>{if(e.target.dataset.note){state.notes[e.target.dataset.note]=e.target.value;storage.write('notes',state.notes);}if(e.target.dataset.work!==undefined){state.work[e.target.dataset.work]=e.target.value;storage.write('work',state.work);}});
+ document.addEventListener('input',e=>{const ft=e.target.dataset.feedback,ey=e.target.dataset.eventYear,et=e.target.dataset.eventText;
+  if(ft!==undefined&&state.feedback){state.feedback.fields=state.feedback.fields||{};state.feedback.fields[ft]=e.target.value;queueSaveNotes();}
+  if(ey!==undefined&&state.feedback&&state.feedback.events[Number(ey)]){state.feedback.events[Number(ey)].year=e.target.value;queueSaveNotes();}
+  if(et!==undefined&&state.feedback&&state.feedback.events[Number(et)]){state.feedback.events[Number(et)].text=e.target.value;queueSaveNotes();}
+  if(e.target.dataset.note){state.notes[e.target.dataset.note]=e.target.value;storage.write('notes',state.notes);}if(e.target.dataset.work!==undefined){state.work[e.target.dataset.work]=e.target.value;storage.write('work',state.work);}});
  $('#close-dialog').addEventListener('click',()=>$('#source-dialog').close());
  $('#source-dialog').addEventListener('click',e=>{if(e.target===$('#source-dialog')){const r=e.target.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)e.target.close();}});
  $('#help-button').addEventListener('click',()=>dialog('从这里开始研习','<p>① 在排盘页核对出生记录，选择地点、日期、时间和计算口径后起盘。</p><p>② 在八字详批页，按盘面事实、条件说明和自查问题逐步阅读；可导出报告。</p><p>③ 在子平学堂按78讲学习，回答练习，记录笔记并标记进度。</p><p>④ 古籍书斋提供来源与原文定位，书籍全文与检索可在直接打开网页时使用。所有出生输入在本机处理；本版不调用外部大模型。</p><p>遇到出生时刻未知、夏令时重复或靠近交节时，先处理候选，不急于选择唯一命盘。</p>'));
@@ -905,22 +1032,6 @@
    };
  }
  function reportCard(s,i,says){const say=says&&says[s.id];return `<article class="card report-card" id="report-${s.id}"><div class="report-section-heading"><span class="report-no">${String(i+1).padStart(2,'0')}</span><h2>${esc(s.title)}</h2></div>${say?`<p class="section-say">${esc(say)}</p>`:''}<div class="fact-box"><b>盘面事实与取法</b><br>${esc(s.fact)}</div>${s.paragraphs.map(p=>`<p>${esc(p)}</p>`).join('')}${s.source?sourceButton(s.source,'查看相关原文与前后文（网络本待校勘）'):''}<p class="reflection">${esc(s.reflection)}</p></article>`;}
- function aiHowToHTML(){
- const sample={baseUrl:'https://api.kodechicken.top/v1',apiKey:'sk-你的密钥',models:{gpt:{label:'GPT',model:'gpt_6.2sol'}},defaultModel:'gpt',maxTokens:2400,perMinute:6,dailyLimit:200};
- const extra={models:{gpt:{label:'GPT',model:'gpt_6.2sol',baseUrl:'https://api.kodechicken.top/v1',apiKey:'sk-这一档专用的密钥'}}};
- return `<section class="card ai-howto" id="ai-howto"><details><summary>怎么把模型接进来（站长与进阶）</summary><div class="ai-howto-in">
- <p>页面上只留「模型」这一个开关；真正用哪家服务、哪把密钥、哪个模型名，全部写在服务端的一份配置里。三条路任选一条。</p>
- <div class="ai-howto-step"><b>一、本站托管（推荐：任何手机电脑打开都能直接用）</b>
- <p>在项目根目录建 <code>ai.config.json</code>（已在 .gitignore 里，不会传到 GitHub）：</p><pre>${esc(JSON.stringify(sample,null,2))}</pre>
- <p>保存后约 5 秒自动生效，不用重启服务。换服务商只改 <code>baseUrl</code> 与 <code>apiKey</code>；换模型只改 <code>model</code>；想在网页上多一个选项，就在 <code>models</code> 里再加一个键，前端不用改。某一档要走别的地址或别的密钥，就把两样写进它自己的条目，优先于全局那份：</p><pre>${esc(JSON.stringify(extra,null,2))}</pre></div>
- <div class="ai-howto-step"><b>二、直连官方（自备密钥，密钥只存在访问者自己的浏览器里）</b>
- <div class="reference-table-wrap"><table class="definition-table"><thead><tr><th>服务</th><th>Base URL</th><th>模型名</th></tr></thead><tbody><tr><td>本页默认中转站</td><td><code>https://api.kodechicken.top/v1</code></td><td><code>gpt_6.2sol</code></td></tr><tr><td>OpenAI 官方</td><td><code>https://api.openai.com/v1</code></td><td><code>gpt-4o-mini</code></td></tr></tbody></table></div>
- <p class="micro-note">注意：页面由本机服务提供时，浏览器的安全策略只允许同源请求，直连会被拦下——这种情况走第一条路，或按「AI部署说明.md」部署后再用。</p></div>
- <div class="ai-howto-step"><b>三、验一下有没有接上</b>
- <p>浏览器打开 <code>/api/ai/status</code>，看到 <code>"configured": true</code> 且 <code>options</code> 里有 <code>gpt</code> 就成了；再回到上面点「测试连接」。命令行等价写法：<code>curl http://127.0.0.1:4317/api/ai/status</code>。</p>
- <p class="micro-note">名额与限流：<code>perMinute</code> 每人每分钟次数、<code>dailyLimit</code> 每天次数；想只给自己人用，就设 <code>shareToken</code>，访问者要填口令才能提问。</p></div>
- </div></details></section>`;
-}
 function aiFactsHTML(c){
  let ys=null,sc=null;
  try{ys=window.ZipingDeep?window.ZipingDeep.yongshen(c):null;}catch(err){console.warn('AI 侧栏判读缺失',err);}
@@ -930,20 +1041,19 @@ function aiFactsHTML(c){
 }
 function aiHTML(){
  const c=state.chart&&!state.chart.unknownTime&&!state.chart.uncertain?state.chart:null;
- if(!c)return `<div class="ai-page">${head('AI 批盘','AI 读的是盘面结构，先有一张盘再提问。','AI · CONSULT')}<div class="card empty"><h3>还没有可提问的命盘</h3><p>AI 收到的只有四柱、藏干、旺衰分数、喜忌与大运这类结构数据。先把出生信息排成一张盘。</p><a class="button primary" href="#chart">去排盘 →</a></div>${aiHowToHTML()}</div>`;
+ if(!c)return `<div class="ai-page">${head('AI 批盘','AI 读的是盘面结构，先有一张盘再提问。','AI · CONSULT')}<div class="card empty"><h3>还没有可提问的命盘</h3><p>AI 收到的只有四柱、藏干、旺衰分数、喜忌与大运这类结构数据。先把出生信息排成一张盘。</p><a class="button primary" href="#chart">去排盘 →</a></div></div>`;
  return `<div class="ai-page">${head('AI 批盘','对着这一张盘提问：先说结论，再说依据；与本站判读不一致时，以可复核的盘面事实为准。','AI · CONSULT','<a class="button" href="#analysis">← 回到详批</a>')}
   <div class="ai-layout"><aside class="ai-side">
    <section class="card ai-strip"><div class="ai-strip-in"><div class="ai-strip-main"><small>本次提问的盘</small><strong>${esc(c.input.name)}</strong><span>${c.pillars.join(' ')} · ${c.input.gender==='male'?'乾造':'坤造'}<br>${esc(c.input.place)} · ${esc(c.input.timezone)}</span></div><details class="ai-brief"><summary>看要发给模型的数据</summary><pre>${esc(window.ZipingAI?window.ZipingAI.brief(c):'')}</pre></details></div></section>
    ${aiFactsHTML(c)}
   </aside><div class="ai-main">
    ${window.ZipingAI?window.ZipingAI.panelHTML(c):''}
-   ${aiHowToHTML()}
   </div></div></div>`;
 }
 function analysisHTML(){
   const c=state.chart;if(!c||c.unknownTime||c.uncertain)return head('八字详批','先有可核对的命盘，再展开条件分析。','READING · 结构详析')+`<div class="card empty"><h3>${c?.unknownTime?'时刻未知，暂不生成唯一详批':c?.uncertain?'时间范围跨过干支边界，暂不生成唯一详批':'请先建立命盘'}</h3><p>先处理时间与候选，再阅读身强身弱、人生议题、八步大运和流年。</p><a class="button primary" href="#chart">返回排盘 →</a></div>`;
   const sections=reportSections(c),lucks=R.eightLuck(c),strength=R.strength(c),vd=strengthVerdict(c),says=sectionSays(c);
-  return head('八字详批','先读原局，再按八步大运与立春流年展开：每项都有事实、传统条件和待核事项。','READING · 八运逐年',btn('↓ 导出完整详批','export-report')+btn('▧ 打印报告','print')+'<a class="button ai-jump" href="#ai">✦ AI 批盘</a>')+`<div class="analysis-layout"><aside class="card report-toc"><h3>本盘阅读目录</h3><a href="#ai" class="toc-ai"><strong>✦ AI 批盘 · 单独一页问它</strong></a><a href="#analysis" data-scroll="report-conclusion"><strong>结论摘要 · 先看判断</strong></a><a href="#analysis" data-scroll="report-gates"><strong>过三关 · 验一验</strong></a>${sections.map((s,i)=>`<a href="#analysis" data-scroll="${s.id}">${String(i+1).padStart(2,'0')} ${esc(s.title.split('：')[0])}</a>`).join('')}<a href="#analysis" data-scroll="eight-luck"><strong>八步大运 · 逐年详读</strong></a>${lucks.map(l=>`<a href="#analysis" data-luck-report="${l.number}">第${l.number}运 ${l.pillar} · ${l.year}起</a>`).join('')}<small>固定计算与原创条件说明。未连接外部模型，未认证复杂格局或预测准确率。</small></aside><div class="report">${window.ZipingAI?window.ZipingAI.entryHTML():""}${conclusionHTML(c)}<section class="card report-banner"><div class="eyebrow">PERSONAL READING · V0.9.5</div><h2>${esc(c.input.name)} · ${c.input.gender==='male'?'男命 / 乾造':'女命 / 坤造'}详读</h2><p>${c.pillars.join('　')}<br>${esc(c.input.place)} · ${esc(c.input.timezone)} · ${clockName(c)}</p><div class="insight-grid"><div class="insight"><small>日主</small><strong>${c.dayMaster} · ${Z.polar(c.dayMaster)}${Z.element(c.dayMaster)}</strong></div><div class="insight"><small>普通扶抑工作判断</small><strong>${esc(vd.scoreSide)} · ${vd.score} 分</strong><em class="insight-sub">规则初筛：${esc(vd.ruleLabel)}${vd.conflict?' · 与分数相反':vd.undecided?' · 未定论':''}</em></div><div class="insight"><small>研读范围</small><strong>8步大运 · ${lucks.reduce((n,l)=>n+l.years.length,0)}个流年分段</strong></div></div><p class="micro-note">逐年条目含交运前后的部分立春年；同一年在两步运各显示其有效窗口。传统解释不是已核实人生事实。</p></section>${warningHTML(c)}${sections.map((s,i)=>reportCard(s,i,says)).join('')}${threeGatesHTML(c)}${eightLuckHTML(c,lucks)}<div class="analysis-cta"><div><h3>看到判断，也能复核为什么</h3><p>基础总表、旺衰四栏、婚姻事业财富健康六亲和应期专题均可单独学习。</p></div><a class="button primary" href="#learn/basics">打开基础与旺衰工具 →</a></div></div></div>`;
+  return head('八字详批','先读原局，再按八步大运与立春流年展开：每项都有事实、传统条件和待核事项。','READING · 八运逐年',btn('↓ 导出完整详批','export-report')+btn('▧ 打印报告','print')+'<a class="button ai-jump" href="#ai">✦ AI 批盘</a>')+`<div class="analysis-layout"><aside class="card report-toc"><h3>本盘阅读目录</h3><a href="#ai" class="toc-ai"><strong>✦ AI 批盘 · 单独一页问它</strong></a><a href="#analysis" data-scroll="report-conclusion"><strong>结论摘要 · 先看判断</strong></a><a href="#analysis" data-scroll="report-gates"><strong>过三关 · 验一验</strong></a>${sections.map((s,i)=>`<a href="#analysis" data-scroll="${s.id}">${String(i+1).padStart(2,'0')} ${esc(s.title.split('：')[0])}</a>`).join('')}<a href="#analysis" data-scroll="eight-luck"><strong>八步大运 · 逐年详读</strong></a>${lucks.map(l=>`<a href="#analysis" data-luck-report="${l.number}">第${l.number}运 ${l.pillar} · ${l.year}起</a>`).join('')}<small>固定计算与原创条件说明。未连接外部模型，未认证复杂格局或预测准确率。</small></aside><div class="report">${window.ZipingAI?window.ZipingAI.entryHTML():""}${conclusionHTML(c)}<section class="card report-banner"><div class="eyebrow">PERSONAL READING · V0.9.11</div><h2>${esc(c.input.name)} · ${c.input.gender==='male'?'男命 / 乾造':'女命 / 坤造'}详读</h2><p>${c.pillars.join('　')}<br>${esc(c.input.place)} · ${esc(c.input.timezone)} · ${clockName(c)}</p><div class="insight-grid"><div class="insight"><small>日主</small><strong>${c.dayMaster} · ${Z.polar(c.dayMaster)}${Z.element(c.dayMaster)}</strong></div><div class="insight"><small>普通扶抑工作判断</small><strong>${esc(vd.scoreSide)} · ${vd.score} 分</strong><em class="insight-sub">规则初筛：${esc(vd.ruleLabel)}${vd.conflict?' · 与分数相反':vd.undecided?' · 未定论':''}</em></div><div class="insight"><small>研读范围</small><strong>8步大运 · ${lucks.reduce((n,l)=>n+l.years.length,0)}个流年分段</strong></div></div><p class="micro-note">逐年条目含交运前后的部分立春年；同一年在两步运各显示其有效窗口。传统解释不是已核实人生事实。</p></section>${warningHTML(c)}${sections.map((s,i)=>reportCard(s,i,says)).join('')}${threeGatesHTML(c)}${eightLuckHTML(c,lucks)}<div class="analysis-cta"><div><h3>看到判断，也能复核为什么</h3><p>基础总表、旺衰四栏、婚姻事业财富健康六亲和应期专题均可单独学习。</p></div><a class="button primary" href="#learn/basics">打开基础与旺衰工具 →</a></div></div></div>`;
  }
  function noteParagraphs(n){return [['结构与根气',n.structure],['婚姻与关系',n.marriage],['事业与学习',n.career],['财运与财富层级',n.wealth],['健康',n.health],['子女与照顾责任',n.children],['父母与家庭支持',n.parents],['兄弟姐妹与同辈',n.siblings]].map(([t,p])=>`<div class="year-topic"><h4>${t}</h4><p>${esc(p)}</p></div>`).join('');}
  function eightLuckHTML(c,lucks){
@@ -970,5 +1080,5 @@ function analysisHTML(){
  async function openSource(id){try{const known=C.quotes.find(p=>p.id===id);if(known){sourceDialog(known);return;}const b=await loadBook(id.split('-')[0]),p=b.passages.find(p=>p.id===id);if(p)sourceDialog(p);else toast('引用没有匹配到段落，请到书库按关键词查找。');}catch(e){toast('原文暂未打开：'+e.message);}}
  function printFullReport(){const nodes=[...document.querySelectorAll('.luck-report,.annual-report')],opened=nodes.map(d=>d.open);nodes.forEach(d=>d.open=true);const restore=()=>nodes.forEach((d,i)=>d.open=opened[i]);window.addEventListener('afterprint',restore,{once:true});window.print();}
 
- window.addEventListener('hashchange',route);calc(state.input);route();try{window.ZipingAI&&window.ZipingAI.bind(state.chart);}catch(err){console.warn('AI 面板未初始化',err);}
+ window.addEventListener('hashchange',route);calc(state.input);route();try{window.ZipingAI&&window.ZipingAI.bind(state.chart);}catch(err){console.warn('AI 面板未初始化',err);}versionGuard();
 })();

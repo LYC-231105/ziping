@@ -382,6 +382,79 @@ async function main() {
     srvX.kill();
   });
 
+  /* ===== 场景 C2：多轮对话 ===== */
+  const noneCfg = path.join(os.tmpdir(), `zp-ai-none-${process.pid}.json`);
+  const pM = await freePort();
+  const srvM = startServer(pM, {
+    ZIPING_AI_KEY: 'sk-test-key-abcdefghijklmn',
+    ZIPING_AI_BASE: `http://127.0.0.1:${up.port}/v1`,
+    ZIPING_AI_MODEL: 'test-model',
+    ZIPING_AI_PERMIN: '99',
+    ZIPING_AI_FILE: noneCfg,
+  });
+  await waitReady(pM);
+
+  const chatM = (messages, provider) =>
+    fetch(`http://127.0.0.1:${pM}/api/ai/chat`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ messages, provider }),
+    });
+
+  await t('多轮对话：20 条消息（10 轮）原样带给上游', async () => {
+    const messages = [{ role: 'system', content: '你是子平顾问' }];
+    for (let i = 1; i <= 9; i++) {
+      messages.push({ role: 'user', content: '问第' + i + '个' });
+      messages.push({ role: 'assistant', content: '答第' + i + '个' });
+    }
+    messages.push({ role: 'user', content: '最后一问' });
+    const r = await chatM(messages);
+    assert.strictEqual(r.status, 200);
+    await r.text();
+    assert.strictEqual(received.body.messages.length, 20, '历史被截断');
+    assert.strictEqual(received.body.messages[0].role, 'system', 'system 应保留在最前');
+    assert.strictEqual(received.body.messages[19].content, '最后一问');
+  });
+
+  await t('超过 30 条时裁掉最早的问答，system 与最近内容保留', async () => {
+    const messages = [{ role: 'system', content: '你是子平顾问' }];
+    for (let i = 1; i <= 20; i++) {
+      messages.push({ role: 'user', content: 'u' + i });
+      messages.push({ role: 'assistant', content: 'a' + i });
+    }
+    const r = await chatM(messages);
+    assert.strictEqual(r.status, 200);
+    await r.text();
+    assert.strictEqual(received.body.messages.length, 30, '未裁到 30 条');
+    assert.strictEqual(received.body.messages[0].role, 'system');
+    assert.strictEqual(received.body.messages[29].content, 'a20', '应保留最近一条');
+  });
+
+  await t('配置 temperature:null 时不向上游发温度（推理型模型兼容）', async () => {
+    const pT = await freePort();
+    const tCfg = path.join(os.tmpdir(), `zp-ai-temp-${process.pid}.json`);
+    fs.writeFileSync(tCfg, JSON.stringify({ temperature: null }));
+    const srvT = startServer(pT, {
+      ZIPING_AI_KEY: 'sk-test-key-abcdefghijklmn',
+      ZIPING_AI_BASE: `http://127.0.0.1:${up.port}/v1`,
+      ZIPING_AI_MODEL: 'test-model',
+      ZIPING_AI_PERMIN: '99',
+      ZIPING_AI_FILE: tCfg,
+    });
+    await waitReady(pT);
+    const r = await fetch(`http://127.0.0.1:${pT}/api/ai/chat`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ messages: [{ role: 'user', content: '你好' }] }),
+    });
+    assert.strictEqual(r.status, 200);
+    await r.text();
+    assert.ok(!('temperature' in received.body), 'temperature 不应出现在请求体');
+    srvT.kill();
+  });
+
+  srvM.kill();
+
   /* ===== 场景 D：Host 校验与反代信任 ===== */
   const pE = await freePort();
   const srvE = startServer(pE, { ZIPING_AI_FILE: path.join(os.tmpdir(), 'zp-ai-none.json'), ZIPING_AI_KEY: '' });

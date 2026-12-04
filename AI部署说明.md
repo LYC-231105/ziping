@@ -6,13 +6,15 @@ AI 能不能"所有人打开就能用"，取决于**页面从哪来**，不取�
 
 | 你怎么打开 | AI 能力 | 别人能用吗 |
 |---|---|---|
-| 双击 `index.html`（`file://`） | 自备密钥，浏览器直连 | 不能，只能自己用 |
+| 双击 `index.html`（`file://`） | **没有 AI**（没有后端就没有接口） | 不能 |
 | `node server.cjs` 本机 | 托管，零配置 | 不能，只有本机能开 |
 | 本机服务 + 局域网地址 | 托管，零配置 | 能，同一个 WiFi 下的手机 |
 | **部署到公网服务器** | **托管，零配置** | **能，任何人、任何设备** |
-| GitHub Pages 等纯静态托管 | 自备密钥，浏览器直连 | 能，但每个访客要自己填密钥（还受中转站 CORS 限制） |
+| GitHub Pages 等纯静态托管 | **没有 AI** | 不能 |
 
-原因很简单：模型密钥不能放在网页里，一放就等于公开。所以必须有一个服务端替你拿着密钥、替所有访客转发请求。**要"所有人零配置"，就必须把这份 Node 服务部署到公网**，纯静态托管做不到。
+原因很简单：模型密钥不能放在网页里，一放就等于公开。所以必须有一个服务端替你拿着密钥、替所有访客转发请求。**要"所有人零配置"，就必须把这份 Node 服务部署到公网。**
+
+> **V0.9.8 起，网页上「改用我自己的密钥」那一整块已经删掉了**，页面只认本站托管。理由很实际：让访客自己填密钥，等于把密钥摊在他自己的浏览器里，换设备要重填、公用电脑会残留；而本站托管一次配好，谁打开都零配置。所以「自备密钥直连」这条路不再提供，纯静态托管也就没有 AI——要 AI 就必须跑这份 Node 服务。
 
 ---
 
@@ -22,12 +24,12 @@ AI 能不能"所有人打开就能用"，取决于**页面从哪来**，不取�
 
 ```json
 {
-  "baseUrl": "https://api.kodechicken.top/v1",
+  "baseUrl": "https://api.siliconflow.cn/v1",
   "apiKey": "sk-你的密钥",
   "models": {
-    "gpt": { "label": "GPT", "model": "gpt_6.2sol" }
+    "deepseek": { "label": "DeepSeek V4.1", "model": "deepseek-ai/DeepSeek-V4.1-Flash" }
   },
-  "defaultModel": "gpt",
+  "defaultModel": "deepseek",
   "maxTokens": 2400,
   "perMinute": 6,
   "dailyLimit": 200,
@@ -35,7 +37,7 @@ AI 能不能"所有人打开就能用"，取决于**页面从哪来**，不取�
 }
 ```
 
-`models` 里的每个键就是网页上「模型」按钮的 id（这里是 `gpt`），`label` 是按钮上显示的字，`model` 是真正发给上游的模型名（这里是 `gpt_6.2sol`）。
+`models` 里的每个键就是网页上「模型」按钮的 id（这里是 `deepseek`），`label` 是按钮上显示的字，`model` 是真正发给上游的模型名（这里是 `deepseek-ai/DeepSeek-V4.1-Flash`）。**中转站给的名字常常与自己写的不一样**，先跑一次 `/api/ai/models` 看它到底叫什么，再照着填。
 
 温度不再由网页控制：服务端固定 0.7，省得有人把它调到 2 让批盘跑飞。
 
@@ -50,6 +52,7 @@ AI 能不能"所有人打开就能用"，取决于**页面从哪来**，不取�
 | `ZIPING_AI_MODEL` | model | 只配一个模型时用；模型名必须上游支持 |
 | `ZIPING_AI_DEFAULT` | defaultModel | 默认选中哪个选项 id |
 | `ZIPING_AI_MAXTOKENS` | maxTokens | 单次回答上限，控成本用 |
+| `ZIPING_AI_TEMP` | temperature | 0—1.6；填 `null` 则不向上游发这个字段（推理型模型常用） |
 | `ZIPING_AI_PERMIN` | perMinute | 每人每分钟次数 |
 | `ZIPING_AI_DAILY` | dailyLimit | 每人每天次数 |
 | `ZIPING_AI_TOKEN` | shareToken | 访问口令，公网建议设 |
@@ -61,20 +64,20 @@ AI 能不能"所有人打开就能用"，取决于**页面从哪来**，不取�
 
 ```bash
 curl http://127.0.0.1:4317/api/ai/status
-# {"hosted":true,"configured":true,"model":"gpt_6.2sol",
-#  "options":[{"id":"gpt","label":"GPT"}],
+# {"hosted":true,"configured":true,"model":"deepseek-ai/DeepSeek-V4.1-Flash",
+#  "options":[{"id":"deepseek","label":"DeepSeek V4.1"}],
 #  "defaultModel":"gpt",...}
 ```
 
-`configured:true` 且 `options` 里能看到 `gpt`，就说明服务端认到密钥了。注意 `options` 只列**配了密钥的**模型：只填了 `apiKey`、没配 `models` 的老写法会退化成一个 `default` 选项。
+`configured:true` 且 `options` 里能看到 `deepseek`，就说明服务端认到密钥了。注意 `options` 只列**配了密钥的**模型：只填了 `apiKey`、没配 `models` 的老写法会退化成一个 `default` 选项。
 
-### 现在只挂一个 GPT，怎么改
+### 现在只挂 DeepSeek V4.1，怎么改
 
-**默认配置**（就是上面那份）：中转站 `https://api.kodechicken.top/v1`，模型名 `gpt_6.2sol`，网页上只出现一个「GPT」按钮。
+**默认配置**（就是上面那份）：硅基流动 `https://api.siliconflow.cn/v1`，模型名 `deepseek-ai/DeepSeek-V4.1-Flash`（带厂商前缀是硅基流动的规矩），网页上只出现一个「DeepSeek V4.1」按钮。换档只改 `model` 一处，同站还有 `deepseek-ai/DeepSeek-V4-Pro` 可用。
 
 | 服务 | Base URL | 模型名 |
 |---|---|---|
-| 本页默认中转站 | `https://api.kodechicken.top/v1` | `gpt_6.2sol` |
+| 硅基流动（本页默认） | `https://api.siliconflow.cn/v1` | `deepseek-ai/DeepSeek-V4.1-Flash` |
 | OpenAI 官方（备选） | `https://api.openai.com/v1` | `gpt-4o-mini`、`gpt-4o` |
 
 **只换服务商**：改 `baseUrl` 与 `apiKey`，`model` 改成那家支持的模型名。中转站常常自己改名，遇到 502 先看报错里写的"model not found"。
@@ -83,8 +86,8 @@ curl http://127.0.0.1:4317/api/ai/status
 
 ```json
 "models": {
-  "gpt": { "label": "GPT", "model": "gpt_6.2sol" },
-  "big": { "label": "深度", "model": "gpt_6.2sol-pro" }
+  "deepseek": { "label": "DeepSeek V4.1", "model": "deepseek-ai/DeepSeek-V4.1-Flash" },
+  "fast": { "label": "轻快版", "model": "deepseek-v4.1-flash" }
 }
 ```
 
@@ -93,8 +96,8 @@ curl http://127.0.0.1:4317/api/ai/status
 ```json
 {
   "models": {
-    "gpt": { "label": "GPT", "model": "gpt_6.2sol",
-             "baseUrl": "https://api.kodechicken.top/v1", "apiKey": "sk-这一档的密钥" }
+    "deepseek": { "label": "DeepSeek V4.1", "model": "deepseek-ai/DeepSeek-V4.1-Flash",
+                  "baseUrl": "https://api.siliconflow.cn/v1", "apiKey": "sk-这一档的密钥" }
   }
 }
 ```
@@ -104,11 +107,11 @@ curl http://127.0.0.1:4317/api/ai/status
 ## 二、路径一：本机自用（现在就能用）
 
 ```bash
-cd D:/子平/网页
+cd D:/子平/ziping
 node server.cjs
 ```
 
-打开 `http://127.0.0.1:4317/#ai`（左侧导航第三项「AI 批盘」，或详批页右上角的 ✦ 按钮）。页面上应该显示**「本站已托管 · GPT」**徽标，模型那一栏显示当前这一档，设置区自动折叠，排完盘直接点「让 AI 批这张盘」就行，不用填任何东西。
+打开 `http://127.0.0.1:4317/#ai`（左侧导航第三项「AI 批盘」，或详批页右上角的 ✦ 按钮）。页面上应该显示**「本站已托管 · DeepSeek V4.1」**徽标，模型那一栏显示当前这一档，设置区自动折叠，排完盘直接在输入框里问就行，不用填任何东西。
 
 ---
 
@@ -238,16 +241,13 @@ ZIPING_HOST=127.0.0.1 ZIPING_TRUST_PROXY=1 pm2 start server.cjs --name ziping
 
 ---
 
-## 五、路径四：GitHub Pages（只能自备密钥）
+## 五、路径四：GitHub Pages（没有 AI）
 
-纯静态托管没有 Node，`/api/ai/*` 不存在，页面会自动退回"自备密钥"模式，让每个访客自己填中转站地址与密钥。
+纯静态托管没有 Node，`/api/ai/*` 不存在，AI 页会如实显示「本站的 AI 还没接上」。
 
-这条路有两个现实限制，先说清楚：
+V0.9.8 之前这里还有一条"访客自备密钥"的退路，现在已经删掉了——不再让访客在网页里填密钥。要用 AI，就得走路径三：把这份 Node 服务放到一台别人能访问的机器上。
 
-1. **CORS**：浏览器直连中转站，需要对方返回 `Access-Control-Allow-Origin`。部分中转站不放行浏览器跨域，那就连不上；
-2. **密钥在访客自己的浏览器里**：换设备要重填，也没法替他保管。
-
-所以 Pages 适合"自己用 + 给懂行的朋友用"，不适合"所有人打开就能用"。要后者，走路径三。
+其余功能（排盘、详批、带练、学堂、古籍检索除外）在 Pages 上照常可用，因为它们是纯前端算的。
 
 ---
 
@@ -272,9 +272,8 @@ ZIPING_HOST=127.0.0.1 ZIPING_TRUST_PROXY=1 pm2 start server.cjs --name ziping
 | 现象 | 原因 | 处理 |
 |---|---|---|
 | 徽标显示「本站尚未配置模型」 | 服务端没读到密钥 | 跑 `curl /api/ai/status`，检查 `ai.config.json` 位置与 JSON 格式 |
-| 模型只有一个选项「默认模型」 | `ai.config.json` 里没写 `models`，退化成老写法 | 按上面「现在只挂一个 GPT，怎么改」补 `models` |
-| 徽标显示「离线/静态页面」 | 没有后端（`file://` 或静态托管） | 走路径三，或让别人自备密钥 |
-| 点发送提示"浏览器直连被拦下" | 在服务页里用了自备模式，被 CSP 挡了 | 改用托管（服务端配密钥），别切"用自己的密钥" |
+| 模型只有一个选项「默认模型」 | `ai.config.json` 里没写 `models`，退化成老写法 | 按上面「现在只挂 DeepSeek V4.1，怎么改」补 `models` |
+| 徽标显示「页面没有后端服务」 | 用 `file://` 打开或静态托管 | 走路径三，起 `node server.cjs` |
 | 回答卡住不动，最后一次性出现 | Nginx 缓冲没关 | 加 `proxy_buffering off` |
 | 提示 502 且带上游报错 | 密钥错、模型名错、余额不足 | 看报错原文，多半是模型名不在这家中转站 |
 | 提示 429 | 触发限流 | 等一分钟，或调大 `perMinute` |

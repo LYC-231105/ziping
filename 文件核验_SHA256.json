@@ -1,6 +1,6 @@
 {
- "version": "0.9.5",
- "createdAt": "2026-11-18T14:29:27Z",
+ "version": "0.9.11",
+ "createdAt": "2026-12-04T03:10:53Z",
  "scope": "网页交付文件完整性；不认证预测效果",
  "files": [
   {
@@ -15,13 +15,13 @@
   },
   {
    "path": "AGENTS.md",
-   "bytes": 2957,
-   "sha256": "02041cff9f86fad822f45df3bd5dadd918451745b4bfc94005e9111c382997b6"
+   "bytes": 2927,
+   "sha256": "1c50a36daed4ff84feebaefad4ef494833bad711146767cf8d0b10110100725f"
   },
   {
    "path": "AI部署说明.md",
-   "bytes": 12524,
-   "sha256": "1e43d366e6332641fc07a4ee96df077302cfe339a01132698c636b83d034e864"
+   "bytes": 13203,
+   "sha256": "f602dff5667013d509d51ce20f93cf06382438bfe99c2f7721f54e858fd38e26"
   },
   {
    "path": "README.md",
@@ -40,18 +40,18 @@
   },
   {
    "path": "ai.config.example.json",
-   "bytes": 901,
-   "sha256": "048ed9b0c554d4c98d7decd113a9252d40fae8cb439a3108ebb0411a157608cb"
+   "bytes": 951,
+   "sha256": "cea8dbfd2bd9aeccf62eedf240adafda630a36dcf8c4e9d7cc698d5feff6fa4b"
   },
   {
    "path": "ai.js",
-   "bytes": 29032,
-   "sha256": "f27ec27111d0999e517f9097eb667bf0aa8a5f1452e16a30270b3c3e508813db"
+   "bytes": 29493,
+   "sha256": "ea0b4724382db1eb709d1cd2da9a2fec8315d4cd545b9561a2d45113be6d504e"
   },
   {
    "path": "app.js",
-   "bytes": 201170,
-   "sha256": "489b0b377b510e4ca1bf417de5d378e2423e0c61b07407d9b85d9ca8c30fdfc4"
+   "bytes": 199713,
+   "sha256": "321a85e77c107cf99e0156d1450141343a6f49f5fa743b308acb33da035a5ebc"
   },
   {
    "path": "assets/seal.svg",
@@ -135,8 +135,8 @@
   },
   {
    "path": "index.html",
-   "bytes": 4389,
-   "sha256": "e5c821d71fdbfe3fd803ed673d9edf0d4a6c7f5c535469d2a4d99e2dda0bc744"
+   "bytes": 4390,
+   "sha256": "3aaf00dc00fe8bb56249654a6e40fe97ead225ea702f3aa460a8dede84124975"
   },
   {
    "path": "lessons-deep.js",
@@ -150,8 +150,8 @@
   },
   {
    "path": "package.json",
-   "bytes": 544,
-   "sha256": "30f4e6110ff0ab96934089abf45a5cba112e890caa49d64e59514d8839e6d11f"
+   "bytes": 545,
+   "sha256": "4eb7c2098b3fe6c6d7dd2a4aa038c4fd70ab1df96c368fba138514978d574d38"
   },
   {
    "path": "places.js",
@@ -210,13 +210,13 @@
   },
   {
    "path": "server.cjs",
-   "bytes": 21320,
-   "sha256": "3bcf660f9eff62b320f17f59cde39d452702333dd1f4a8dc72e42025f0d897f6"
+   "bytes": 22123,
+   "sha256": "04c66293968fadbd2fe1896d0a684cfc1cdc57cec302957aa806a69a80f00243"
   },
   {
    "path": "styles.css",
-   "bytes": 91302,
-   "sha256": "ca424533a149633aff9d6c9b69d4471957d72d92dac3696786d73914ddafb7a8"
+   "bytes": 98501,
+   "sha256": "202f4671437fec76ae5841db8054d62f471593e359a8082ea5d6f83f94748fcb"
   },
   {
    "path": "tables.js",
@@ -256,7 +256,7 @@
   {
    "path": "tests/V03_详批与教学逻辑验收.json",
    "bytes": 7268,
-   "sha256": "b1425747cb460537032ac299399bbbda1e806ffdd09d39061105dfdf5bb19c83"
+   "sha256": "bc6ada96a9ba552283ac9d7f116d1af10d947c056153398e4121226d63af8ca9"
   },
   {
    "path": "tests/accuracy.test.cjs",
@@ -265,8 +265,8 @@
   },
   {
    "path": "tests/ai-proxy.test.cjs",
-   "bytes": 16689,
-   "sha256": "ec61c0b40ce08618fc299cfb60497bca5a31a38f64016e4ac5c301214cf6382d"
+   "bytes": 19726,
+   "sha256": "3f4bc93f7477114a163b000316ac03ae14766c945f5b1b5c36090e9c1707e53f"
   },
   {
    "path": "tests/cases.test.cjs",
@@ -321,7 +321,7 @@
   {
    "path": "tests/计算测试结果.json",
    "bytes": 1350,
-   "sha256": "3e36e75d8f11f0ee27ba8245a0df772795ce3cdd3165870bb39f940879153791"
+   "sha256": "f16448d22b0e2a115a773b11e35410339bf0f10383731d61543e051a7e35d6ff"
   },
   {
    "path": "tools/gen-case-map.cjs",
@@ -355,8 +355,8 @@
   },
   {
    "path": "使用说明.md",
-   "bytes": 20334,
-   "sha256": "ba376d29841535b859be320a1d827141fcc6274930ca8da0b292c855ffd7189a"
+   "bytes": 24816,
+   "sha256": "f7fe8609f5a5c4a3aec7e746f74f0c9561170550f847abd42d1c9e53943e1990"
   },
   {
    "path": "启动网页.cmd",
@@ -447,6 +447,36 @@
    "path": "更新说明_V0.9.5.md",
    "bytes": 3410,
    "sha256": "d5bffd3021ea6799a8617cfeb57192ad23033d79141d21f1cc48a302c1bc4bbb"
+  },
+  {
+   "path": "更新说明_V0.9.6.md",
+   "bytes": 2958,
+   "sha256": "4ce553360b5b84e9c5525df141881206f13cbc18ac8ba575e0505a6b016c12bb"
+  },
+  {
+   "path": "更新说明_V0.9.7.md",
+   "bytes": 2147,
+   "sha256": "91103aadca129d28477683d224fea9a977ffa02f406e650bccddfc3eccbdf7eb"
+  },
+  {
+   "path": "更新说明_V0.9.8.md",
+   "bytes": 2274,
+   "sha256": "c9f36ea5f84825e5cde94c6a4a5b74b2e0d5a031710df5248283053c2ecc5dfa"
+  },
+  {
+   "path": "更新说明_V0.9.9.md",
+   "bytes": 1873,
+   "sha256": "689b70be19acc4f4fdb95f985d56ceb033332f58364a94a6c3ae3801fccc4735"
+  },
+  {
+   "path": "更新说明_V0.9.10.md",
+   "bytes": 1776,
+   "sha256": "2ea9859cc28f3e4a94a8258a1aa4f8a0ee0f3233ea89da52807f7f8bc3b36fa9"
+  },
+  {
+   "path": "更新说明_V0.9.11.md",
+   "bytes": 1915,
+   "sha256": "93c24202b35b42df7a0e2ee68fee50e2fe95e6413b1789d73384e0bf4aade8e8"
   },
   {
    "path": "验收截图/01_排盘_桌面.png",
