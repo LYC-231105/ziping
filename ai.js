@@ -48,7 +48,7 @@
   }
 
   /* 探测结果缓存：{ hosted, configured, model, options, needsToken, limits } */
-  const S = { status: null, probing: false, chart: null, busy: false, msgs: [], tk: '', ctrl: null, draft: '' };
+  const S = { status: null, probing: false, chart: null, busy: false, msgs: [], tk: '', ctrl: null, draft: '', ctx: null };
 
   const SYSTEM = `你是一位严谨的子平八字研习顾问，服务于一个排盘网站。规则：
 1) 只依据用户给出的命盘数据（四柱、十神、藏干、旺衰分数、格局、喜忌、大运流年）解读，不得自行编造干支或改盘；
@@ -265,12 +265,47 @@
       </div>`;
   }
 
+  /* 场景提示：同一个模型，在详批页、带练页、学堂页要用不同的口径说话。
+     不带这一段，它会一律按「批这张盘」来答，在带练页就会把答案直接说完，等于替他写作业。 */
+  function ctxPrompt() {
+    const x = S.ctx;
+    if (!x) return '';
+    if (x.mode === 'work') {
+      const list = (x.steps || []).map((s, i) => i + 1 + '.' + s).join('、');
+      return (
+        '\n\n【当前场景：批盘带练】用户正在「批盘带练」页，对着这张盘做十二步作业' +
+        (list ? '，十二步依次是：' + list : '') +
+        '。回答口径：①先判断他写的那一段合格在哪里、不合格在哪里，指到具体缺的要素；②再给一句可以直接抄下来的写法；' +
+        '③他还没写就只给"该写哪几项"，不要替他把十二步全写完；④他问的是哪一步没听清时先反问一句，不要假定。' +
+        '不要跳步，也不要把十二步整体重讲一遍。' +
+        (x.progress ? '\n他已经填下的作业原文如下（可能不完整）：\n' + x.progress : '\n他目前还没有填写任何一步。')
+      );
+    }
+    if (x.mode === 'learn') {
+      return (
+        '\n\n【当前场景：子平学堂】用户正在读第 ' + x.n + ' 讲《' + x.title + '》' +
+        (x.points ? '，本讲要点：' + x.points : '') +
+        '。回答口径：①先复述本讲对这个概念的定义，不要换成别的门派的说法；②再说它在这张盘上具体落在哪一柱哪个字；' +
+        '③引用古籍要标书名，记不清就说不确定，不要编原文；④课程之外的说法可以讲，但要先标明"另一派"，不能用它否定本讲。' +
+        '他若问的是这一讲的作业或小测，就按本讲标准讲，不要超纲。'
+      );
+    }
+    return '';
+  }
+
   /* ---------- 对话线程 ----------
      一段对话属于一张盘：换盘就换线程，同一张盘刷新页面还能接着聊。
      存 localStorage，只存文字，不上传。 */
   function threadKey(c) {
     if (!c) return '';
-    return [c.pillars.join(''), c.input.gender, c.input.name || '', c.civil || ''].join('|');
+    return [c.pillars.join(''), c.input.gender, c.input.name || '', c.civil || '', ctxKey()].join('|');
+  }
+  /* 同一张盘在不同页面各留一段对话：带练页问的是「这一步怎么写」，
+     学堂页问的是「这一讲怎么理解」，混在一起会互相带偏。 */
+  function ctxKey() {
+    const x = S.ctx;
+    if (!x) return '';
+    return x.mode + ':' + (x.id || '');
   }
   function loadThread(c) {
     if (!c) return [];
@@ -360,12 +395,43 @@
     { label: '今年与明年', q: '这张盘在今年和明年，哪几件事值得留意？请按流年干支说清是助力还是阻力，并给出可以验证的观察点。' },
     { label: '最不确定的地方', q: '这张盘里你觉得判读最不确定的是哪两处？为什么不确定？还需要补什么信息才能定下来？' },
   ];
+  /* 带练页问的是「这一步怎么写」，学堂页问的是「这一讲怎么理解」，
+     用批盘的现成问题会把它带成"直接给答案"，那就把练习做废了。 */
+  const CHIPS_WORK = [
+    { label: '这一步该写哪几项', q: '我正在做这一步作业，不确定该写哪几项。请按合格标准列出必须写到的要素，先不要直接给我答案。' },
+    { label: '我写的有哪些毛病', q: '请看我这一步写下的判断，指出合格在哪里、不合格在哪里，并给一句可以照着写的范例。' },
+    { label: '这一步常见错法', q: '这一步最容易错在哪里？请用我这张盘举一个具体的错法例子，再说怎么避免。' },
+    { label: '这一步不能回答什么', q: '按方法边界，这一步不能回答什么问题？为什么不能？' },
+  ];
+  const CHIPS_LEARN = [
+    { label: '这一讲的核心定义', q: '用三句话说清本讲的核心定义，并指出最容易和它混淆的另一个概念。' },
+    { label: '在这张盘上怎么用', q: '本讲的方法落到我这张盘上，具体该看哪一柱、哪一个字？请逐一指出来。' },
+    { label: '原文依据在哪', q: '本讲的依据出自哪几部古籍？请标出书名，记不清就直说记不清，不要编原文。' },
+    { label: '出一道练习题', q: '按本讲内容，给我出一道可以用这张盘做的练习题，先不要给答案。' },
+  ];
+  const chipList = () => (S.ctx && S.ctx.mode === 'work' ? CHIPS_WORK : S.ctx && S.ctx.mode === 'learn' ? CHIPS_LEARN : CHIPS);
 
   function threadHTML() {
     if (!S.msgs.length) {
+      const mode = S.ctx && S.ctx.mode;
+      const empty =
+        mode === 'work'
+          ? [
+              '把你这一步写下的判断贴进来，或者说清卡在哪。',
+              '它会指出合格标准差在哪个要素上，再给一句可以照着写的范例；但不会替你把作业写完。',
+            ]
+          : mode === 'learn'
+            ? [
+                '这一讲讲不通的地方，直接问。',
+                '它按本讲的讲法解释，也会指出这个概念在这张盘上落在哪一柱；记不清的原文它会说记不清，不会编。',
+              ]
+            : [
+                '这张盘的基本判读在「八字详批」里已经有了。这里是往下追问的地方——可以连着问，它记得住前面说过的话。',
+                '问什么都行：为什么是身弱、2027 年换工作合不合适、官杀重对我意味着什么。也可以直接点下面的现成问题。',
+              ];
       return `<div class="ai-empty"><span class="ai-empty-tag">开始一段对话</span>
-        <p>这张盘的基本判读在「八字详批」里已经有了。这里是往下追问的地方——可以连着问，它记得住前面说过的话。</p>
-        <p class="ai-empty-sub">问什么都行：为什么是身弱、2027 年换工作合不合适、官杀重对我意味着什么。也可以直接点下面的现成问题。</p></div>`;
+        <p>${empty[0]}</p>
+        <p class="ai-empty-sub">${empty[1]}</p></div>`;
     }
     return S.msgs.map(bubbleHTML).join('');
   }
@@ -406,7 +472,7 @@
     const chart = S.chart;
     const q = String(text || '').trim();
     if (!q) return;
-    if (!chart) {
+    if (!canAsk(chart)) {
       status('先起一张盘', 'bad');
       return;
     }
@@ -421,7 +487,10 @@
     setBusy(true);
     status('思考中…');
     const hist = S.msgs.slice(0, -1).filter((m) => m.content).slice(-16);
-    const messages = [{ role: 'system', content: SYSTEM + '\n\n【本张命盘的结构数据】\n' + brief(chart) }, ...hist];
+    const chartPart = chart
+      ? '\n\n【本张命盘的结构数据】\n' + brief(chart)
+      : '\n\n【本张命盘的结构数据】用户当前没有排盘，只讨论课程概念本身；不要引用或编造任何具体命盘，需要落到盘面时提醒他先去排盘。';
+    const messages = [{ role: 'system', content: SYSTEM + ctxPrompt() + chartPart }, ...hist];
     const ctrl = new AbortController();
     S.ctrl = ctrl;
     const live = S.msgs[S.msgs.length - 1];
@@ -463,6 +532,11 @@
     }
   }
 
+  /* 没有盘时：详批/带练页不能问，但学堂页问的是概念，不该被盘卡住 */
+  function canAsk(c) {
+    return Boolean(c || (S.ctx && S.ctx.mode === 'learn'));
+  }
+
   function chatInner(c) {
     if (!hosted()) {
       if (useRemote) {
@@ -476,22 +550,36 @@
       return `<p class="ai-lead" id="ai-lead">本站的 AI 还没接上。等服务端在 ai.config.json 里配好模型，这里就能直接提问。</p>
       <p class="ai-state" id="ai-status" aria-live="polite">${S.status && S.status.hosted === false ? '页面没有后端服务。' : ''}</p>`;
     }
-    return `<p class="ai-lead" id="ai-lead">模型已经接好，密钥留在服务端，不会下发到浏览器。请求只带<b>这张盘的结构数据</b>（四柱、藏干、分数、喜忌、大运），不带你的浏览记录。</p>
+    const mode = S.ctx && S.ctx.mode;
+    const lead = c
+      ? mode === 'work'
+        ? '模型读的是<b>这张盘的结构数据</b>和你在这一步写下的作业。它不会替你把作业写完，只会指出缺什么、该怎么补。'
+        : mode === 'learn'
+          ? '模型读的是<b>这一讲的要点</b>，有盘时也会读盘。它按本讲口径讲，不换门派。'
+          : '模型已经接好，密钥留在服务端，不会下发到浏览器。请求只带<b>这张盘的结构数据</b>（四柱、藏干、分数、喜忌、大运），不带你的浏览记录。'
+      : mode === 'learn'
+        ? '还没排盘也能问：这一页只讨论<b>本讲的概念与方法</b>，不涉及任何具体命盘。想看自己的盘，先去排盘页起一张。'
+        : '模型已经接好，但还没有命盘可读。先去排盘页起一张，再回来提问。';
+    return `<p class="ai-lead" id="ai-lead">${lead}</p>
     <p class="ai-state" id="ai-status" aria-live="polite"></p>
     ${modelRowHTML()}
     <div class="ai-chat">
       <div class="ai-thread" id="ai-thread" role="log" aria-live="polite">${threadHTML()}</div>
-      <div class="ai-chips" id="ai-chips">${CHIPS.map(
+      <div class="ai-chips" id="ai-chips">${chipList().map(
         (x, i) => `<button type="button" class="ai-chip" data-ai-chip="${i}">${esc(x.label)}</button>`
       ).join('')}</div>
       <div class="ai-compose">
         <label class="ai-sr" for="ai-input">想问什么</label>
-        <textarea id="ai-input" rows="2" placeholder="接着问：这张盘我 2027 年换工作合适吗？">${esc(S.draft || '')}</textarea>
+        <textarea id="ai-input" rows="2" placeholder="${
+          mode === 'work' ? '比如：第五步我写「偏弱，用印」，缺了什么？'
+            : mode === 'learn' ? '比如：食神和伤官在这一讲里怎么区分？'
+              : '接着问：这张盘我 2027 年换工作合适吗？'
+        }">${esc(S.draft || '')}</textarea>
         <div class="ai-compose-act">
           <span class="ai-compose-hint">Enter 发送 · Shift + Enter 换行</span>
           <span class="micro-note" id="ai-quota">${quotaLine()}</span>
           <button class="button small" data-ai-clear>清空</button>
-          <button class="button primary" data-ai-send ${c ? '' : 'disabled'}>${S.msgs.length ? '发送' : '开始对话'}</button>
+          <button class="button primary" data-ai-send ${canAsk(c) ? '' : 'disabled'}>${S.msgs.length ? '发送' : '开始对话'}</button>
         </div>
       </div>
     </div>
@@ -514,12 +602,15 @@
     }
   }
 
-  function panelHTML(c) {
+  function panelHTML(c, ctx) {
+    /* ctx 决定这段对话挂在哪一页：{mode:'work', steps, progress} / {mode:'learn', id, n, title, points} */
+    S.ctx = ctx || null;
     if (!S.status) probe();
     maybeOpenNew(c);
     S.painted = lockState();
     S.paintedHosted = hosted();
-    return `<section class="card ai-card" id="ai-panel"><div class="card-head"><h2 class="card-title">对着这张盘提问</h2><span class="card-kicker" id="ai-mode">${modeBadge()}</span></div><div class="ai-body" id="ai-body">${bodyInner(c)}</div></section>`;
+    const title = S.ctx && S.ctx.mode === 'work' ? '这一步怎么写，问它' : S.ctx && S.ctx.mode === 'learn' ? '这一讲不懂，问它' : '对着这张盘提问';
+    return `<section class="card ai-card" id="ai-panel"><div class="card-head"><h2 class="card-title">${title}</h2><span class="card-kicker" id="ai-mode">${modeBadge()}</span></div><div class="ai-body" id="ai-body">${bodyInner(c)}</div></section>`;
   }
 
   /* 探测结果回来后只改状态相关的几处，不动输入框内容。
@@ -691,7 +782,7 @@
         return;
       }
       if (t.dataset.aiChip !== undefined) {
-        const chip = CHIPS[Number(t.dataset.aiChip)];
+        const chip = chipList()[Number(t.dataset.aiChip)];
         if (!chip) return;
         const ta = document.getElementById('ai-input');
         if (ta) ta.value = chip.q;

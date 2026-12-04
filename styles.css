@@ -684,6 +684,16 @@ body{-webkit-tap-highlight-color:rgba(118,43,50,.08)}
 .ai-state.bad{background:#fbeeea;color:#96442f}
 .ai-state.ok{background:#eef3e6;color:#4f6d33}
 
+/* 内嵌在带练页、学堂页的 AI 面板：跟上方内容留出间距，自身不再叠一层外边距 */
+.ai-embed{margin-top:20px;min-width:0;scroll-margin-top:20px}
+.ai-embed .ai-card{margin:0}
+/* 目录里那一条「问 AI」：跟其它步骤同形，只用字重区分 */
+.work-toc a.toc-ai-link{margin-top:8px;border-top:1px solid var(--line);padding-top:10px}
+.work-toc a.toc-ai-link strong{font-weight:600;color:#54574c}
+@media(max-width:760px){
+  .ai-embed{margin-top:16px}
+  .ai-embed .ai-card{border-radius:8px}
+}
 /* ===== V0.9.1：AI 入口（之前面板埋在最底部，等于找不到） ===== */
 .ai-entry{border:1px solid #e3d5b9;background:linear-gradient(180deg,#fffaf0,#fffdf8)}
 .ai-entry-in{display:flex;align-items:center;gap:20px;padding:16px 22px}
