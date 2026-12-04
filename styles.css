@@ -684,8 +684,12 @@ body{-webkit-tap-highlight-color:rgba(118,43,50,.08)}
 .ai-state.bad{background:#fbeeea;color:#96442f}
 .ai-state.ok{background:#eef3e6;color:#4f6d33}
 
+/* 点课程或上方跳转按钮后会自动落到内容区，这里留出让位，别让吸顶栏压住标题。
+   用 #main > * 兜底：学堂子页（基础总表、整盘实训、过三关）首块类型不统一，逐个列会漏。 */
+#main > *{scroll-margin-top:24px}
+.lesson-article,.course-summary,.practice-settings,.ai-embed{scroll-margin-top:24px}
 /* 内嵌在带练页、学堂页的 AI 面板：跟上方内容留出间距，自身不再叠一层外边距 */
-.ai-embed{margin-top:20px;min-width:0;scroll-margin-top:20px}
+.ai-embed{margin-top:20px;min-width:0}
 .ai-embed .ai-card{margin:0}
 /* 目录里那一条「问 AI」：跟其它步骤同形，只用字重区分 */
 .work-toc a.toc-ai-link{margin-top:8px;border-top:1px solid var(--line);padding-top:10px}
