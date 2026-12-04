@@ -20,8 +20,9 @@ const path = require('node:path');
 
 const ROOT = __dirname;
 const kb = require('./kb.cjs');
-const PORT = Number(process.env.ZIPING_PORT || 4317);
-const LISTEN_HOST = process.env.ZIPING_HOST || '127.0.0.1';
+const PORT = Number(process.env.PORT || process.env.ZIPING_PORT || 4317);
+/* 云端托管会注入 PORT，此时必须绑 0.0.0.0 才连得通；本地仍默认只听 127.0.0.1 */
+const LISTEN_HOST = process.env.ZIPING_HOST || (process.env.PORT ? '0.0.0.0' : '127.0.0.1');
 const PUBLIC = LISTEN_HOST !== '127.0.0.1' && LISTEN_HOST !== 'localhost';
 // 反向代理后面跑时（Nginx/宝塔），Host 与 X-Forwarded-For 才可信；不设则只信本机直连
 const TRUST_PROXY = /^(1|true|yes)$/i.test(String(process.env.ZIPING_TRUST_PROXY || ''));
