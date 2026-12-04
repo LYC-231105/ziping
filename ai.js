@@ -27,6 +27,26 @@
   const esc = (v) =>
     String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
+  /* GitHub Pages 这类纯静态托管没有后端：本页自己的 /api/ai/* 会 404。
+     这时把请求转到带服务端的线上版本，口令门禁照旧（X-Ziping-Token），密钥仍留在服务端。 */
+  const REMOTE_AI = {
+    base: 'https://ziping-desktop.app.workbuddy.host',
+    code: '3AEMY5KXIM',
+    home: 'https://ziping-desktop.app.workbuddy.host/?sharecode=3AEMY5KXIM',
+    mobile: 'https://ziping-mobile.app.workbuddy.host/?sharecode=2XYHACQPBC',
+  };
+  let useRemote = false;
+  function apiURL(path) {
+    if (!useRemote) return path;
+    return REMOTE_AI.base + path + (path.indexOf('?') >= 0 ? '&' : '?') + 'sharecode=' + REMOTE_AI.code;
+  }
+  function probeRemote() {
+    useRemote = true;
+    return fetch(apiURL('/api/ai/status'), { headers: { Accept: 'application/json' }, cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : { hosted: false, configured: false, reason: 'static' }))
+      .catch(() => ({ hosted: false, configured: false, reason: 'static' }));
+  }
+
   /* 探测结果缓存：{ hosted, configured, model, options, needsToken, limits } */
   const S = { status: null, probing: false, chart: null, busy: false, msgs: [], tk: '', ctrl: null, draft: '' };
 
@@ -118,9 +138,15 @@
   function probe(force) {
     if (S.probing) return S.probing;
     if (S.status && !force) return Promise.resolve(S.status);
-    S.probing = fetch('/api/ai/status', { headers: { Accept: 'application/json' }, cache: 'no-store' })
-      .then((r) => (r.ok ? r.json() : { hosted: true, configured: false, hint: '服务端状态读取失败（' + r.status + '）。' }))
-      .catch(() => ({ hosted: false, configured: false, reason: 'network' }))
+    const own = () => fetch('/api/ai/status', { headers: { Accept: 'application/json' }, cache: 'no-store' });
+    const isJson = (r) => /json/i.test(r.headers.get('content-type') || '');
+    S.probing = own()
+      .then((r) => {
+        if (r.ok && isJson(r)) return r.json();
+        // 本页没有后端（静态托管 / file://）：改走线上后端
+        return probeRemote();
+      })
+      .catch(() => probeRemote())
       .then(async (j) => {
         S.status = j;
         S.probing = false;
@@ -196,7 +222,7 @@
       return false;
     }
     try {
-      const r = await fetch('/api/ai/verify', { headers: { 'X-Ziping-Token': tk }, cache: 'no-store' });
+      const r = await fetch(apiURL('/api/ai/verify'), { headers: { 'X-Ziping-Token': tk }, cache: 'no-store' });
       let j = {};
       try {
         j = await r.json();
@@ -425,6 +451,14 @@
 
   function chatInner(c) {
     if (!hosted()) {
+      if (useRemote) {
+        return `<p class="ai-lead" id="ai-lead">这一页是静态镜像（如 GitHub Pages），本身没有服务端，AI 需要转发到线上版本；刚才转发没连上。</p>
+        <p class="ai-state" id="ai-status" aria-live="polite">可以直接打开下面带服务端的版本，功能完全一样。</p>
+        <div class="ai-fallback">
+          <a class="button primary" href="${REMOTE_AI.home}" target="_blank" rel="noopener">打开电脑版（带 AI）</a>
+          <a class="button" href="${REMOTE_AI.mobile}" target="_blank" rel="noopener">手机版</a>
+        </div>`;
+      }
       return `<p class="ai-lead" id="ai-lead">本站的 AI 还没接上。等服务端在 ai.config.json 里配好模型，这里就能直接提问。</p>
       <p class="ai-state" id="ai-status" aria-live="polite">${S.status && S.status.hosted === false ? '页面没有后端服务。' : ''}</p>`;
     }
@@ -576,7 +610,7 @@
   }
 
   async function callHosted(messages, onChunk, provider, signal) {
-    const res = await fetch('/api/ai/chat', {
+    const res = await fetch(apiURL('/api/ai/chat'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', ...(token() ? { 'X-Ziping-Token': token() } : {}) },
       // 只发模型短 id：模型名、密钥、温度都由服务端决定

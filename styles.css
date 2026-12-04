@@ -1116,3 +1116,7 @@ body{-webkit-tap-highlight-color:rgba(118,43,50,.08)}
   .notes-view{max-width:860px}
   .notes-event{grid-template-columns:104px minmax(0,1fr) 34px}
 }
+
+/* 静态镜像（GitHub Pages）没有后端时的兜底入口 */
+.ai-fallback{display:flex;flex-wrap:wrap;gap:10px;margin-top:14px}
+.ai-fallback .button{text-decoration:none}
