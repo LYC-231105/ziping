@@ -202,7 +202,7 @@
         <h3>看完判断，还想追问？</h3>
         <p id="ai-entry-hint">${esc(entryHint())}</p>
       </div>
-      <a class="button primary" href="#ai">打开 AI 批盘页 →</a>
+      <a class="ai-entry-go" href="#ai">打开 AI 批盘页 →</a>
     </div></section>`;
   }
 

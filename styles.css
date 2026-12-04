@@ -521,7 +521,7 @@
 .gate{border:1px solid var(--line);border-radius:6px;padding:15px 17px 12px;margin:15px 0;background:#fffdf8}
 .gate-head{display:flex;align-items:center;gap:10px;margin-bottom:9px;flex-wrap:wrap}
 .gate-head h3{font-size:14px;letter-spacing:.5px;color:#4f4c42}
-.gate-no{width:24px;height:24px;flex:none;border-radius:50%;background:var(--wine);color:#fff8e8;display:grid;place-content:center;font-size:13px}
+.gate-no{width:24px;height:24px;flex:none;border-radius:50%;background:#f2ece0;border:1px solid #e0d6c4;color:#8a7350;display:grid;place-content:center;font-size:13px}
 .gate-q{margin-left:auto;font-size:11.5px;color:#9b9788}
 .gate-item{border-top:1px dashed var(--line);padding:11px 0 3px}
 .gate-item:first-of-type{border-top:0;padding-top:0}
@@ -691,13 +691,17 @@ body{-webkit-tap-highlight-color:rgba(118,43,50,.08)}
 .ai-entry-tag{display:inline-block;font-size:9.5px;letter-spacing:1.8px;color:#a8926f;border-bottom:1px solid #e6d9bf;padding-bottom:2px}
 .ai-entry h3{margin:7px 0 5px;font-size:15.5px;letter-spacing:.3px;color:#463c2d}
 .ai-entry p{margin:0;font-size:12px;line-height:1.9;color:#847a66}
-.ai-entry .button{flex:none}
+.ai-entry .ai-entry-go{flex:none}
+/* 入口卡里面不再套一个实心按钮：一行酒红字 + 细下划线，卡片只保留自己那一层框 */
+.ai-entry-go{display:inline-flex;align-items:center;gap:6px;padding:7px 0;min-height:34px;font-size:13px;color:var(--wine);border-bottom:1px solid #dcc3b8;white-space:nowrap;transition:.2s}
+.ai-entry-go:hover{color:#64242a;border-bottom-color:#b98f85}
 .ai-jump{border-color:#cbb58d!important;color:#8a6a34!important;background:#fffcf3!important}
-.toc-ai strong{color:var(--wine)!important}
+/* 目录里的 AI 项不再用酒红字，只留浅底 + 加粗：整页不出现红色的框和红字 */
+.toc-ai strong{color:#54574c!important;font-weight:600}
 .report-toc a.toc-ai{background:#fbf5e6;border-radius:4px}
 @media(max-width:760px){
   .ai-entry-in{flex-direction:column;align-items:flex-start;gap:12px;padding:14px 16px}
-  .ai-entry .button{width:100%;text-align:center;justify-content:center}
+  .ai-entry .ai-entry-go{width:100%;justify-content:center;border-bottom:0}
   .ai-entry h3{font-size:14.5px}
 }
 
@@ -902,9 +906,10 @@ body{-webkit-tap-highlight-color:rgba(118,43,50,.08)}
    内边距沿用 --card-pad 的口径：带边框的块自己留内边距，卡片不再叠外边距。 */
 .ai-chat{display:grid;gap:12px;margin-top:14px}
 .ai-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+/* 对话区不再自己画一层框和底色：它已经在外层卡片里，再套一层就是框套框 */
 .ai-thread{max-height:min(56vh,520px);min-height:120px;overflow-y:auto;overscroll-behavior:contain;
-  display:flex;flex-direction:column;gap:14px;padding:14px;border:1px solid #eee8da;border-radius:9px;
-  background:#fdfbf6;scrollbar-width:thin}
+  display:flex;flex-direction:column;gap:14px;padding:2px 2px 0;border:0;border-radius:0;
+  background:none;scrollbar-width:thin}
 .ai-thread::-webkit-scrollbar{width:7px}
 .ai-thread::-webkit-scrollbar-thumb{background:#e2dac7;border-radius:4px}
 .ai-msg{display:flex;flex-direction:column;gap:5px;max-width:100%}
