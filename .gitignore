@@ -1,4 +1,5 @@
 # Local tools and generated working data
+*_live_src.png
 node_modules/
 .env
 .env.*
