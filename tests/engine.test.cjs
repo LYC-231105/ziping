@@ -32,8 +32,10 @@ for(const gender of ['male','female'])for(const [y,m,d,h,mi]of [[2005,12,23,8,37
  const inputDate=`${y}-${String(m).padStart(2,'0')}-${String(d).padStart(2,'0')}`,time=`${String(h).padStart(2,'0')}:${String(mi).padStart(2,'0')}`;
  test('交运库对照',inputDate+' '+time+' '+gender,()=>{const c=calc({date:inputDate,time,gender}),ec=Solar.fromYmdHms(y,m,d,h,mi,0).getLunar().getEightChar(),l=ec.getYun(gender==='male'?1:0,2),s=l.getStartSolar();assert.equal(c.luck.forward,l.isForward());assert.deepEqual([c.luck.years,c.luck.months,c.luck.days,c.luck.hours],[l.getStartYear(),l.getStartMonth(),l.getStartDay(),l.getStartHour()]);assert.equal(Z.formatWall(c.luck.startUTC+8*3600000),s.toYmdHms());assert.deepEqual(c.luck.rows.map(r=>r.pillar),l.getDaYun(10).slice(1).map(d=>d.getGanZhi()));});
 }
-test('未知时间','保留多候选不生成唯一时柱',()=>{const c=calc({unknownTime:true});assert.equal(c.unknownTime,true);assert.ok(c.candidates.length>=12);assert.equal(c.luck,undefined);assert.equal(c.pillars,undefined);});
-test('未知时间','立春日保留年柱歧义',()=>{const c=calc({date:'2024-02-04',unknownTime:true});assert.equal(c.partial[0],null);assert.equal(c.partial[1],null);});
+test('未知时间','仍出三柱盘，时柱不下结论',()=>{const c=calc({unknownTime:true});assert.equal(c.unknownTime,false);assert.equal(c.hourUnknown,true);assert.equal(c.pillars.length,3);assert.equal(c.details.length,3);assert.ok(c.candidates.length>=12);assert.ok(c.luck&&c.luck.rows.length===9);assert.equal(c.hourCompare,null);assert.equal(c.uncertain,false);});
+test('未知时间','前三柱与有时刻的同日盘一致',()=>{const a=calc({unknownTime:true}),b=calc({time:a.repTime});assert.deepEqual(a.pillars,b.pillars.slice(0,3));assert.equal(a.luck.forward,b.luck.forward);});
+test('未知时间','立春日取占时最多的年月柱并提示边界',()=>{const c=calc({date:'2024-02-04',unknownTime:true});assert.ok(c.partial.every(Boolean));assert.ok(c.pillars.every(Boolean));assert.ok(c.warnings.some(w=>w.includes('边界')));});
+test('未知时间','时柱相关规格一律从略',()=>{const c=calc({unknownTime:true});assert.ok(!c.pillars.some(p=>!p));assert.ok(c.relations.every(r=>!String(r.positions).includes('时')));assert.ok(c.roots.every(r=>r.position!=='时'));});
 test('时间误差传播','跨时辰边界保留候选',()=>{const c=calc({time:'22:59',timeUncertainty:5});assert.equal(c.uncertain,true);assert.ok(c.timeAlternatives.length>=2);});
 test('时间误差传播','稳定小范围不虚构歧义',()=>{const c=calc({timeUncertainty:1});assert.equal(c.uncertain,false);assert.equal(c.timeAlternatives.length,1);});
 test('时间误差传播','不接受任意扩大误差',()=>assert.throws(()=>calc({timeUncertainty:150})));

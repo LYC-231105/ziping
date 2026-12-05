@@ -1,6 +1,6 @@
 {
-  "created_at": "2026-12-04T14:39:47.257Z",
-  "passed": 1994,
+  "created_at": "2026-12-05T12:29:09.338Z",
+  "passed": 1996,
   "failed": 0,
   "groups": {
     "基础": {
@@ -36,7 +36,7 @@
       "failed": 0
     },
     "未知时间": {
-      "passed": 2,
+      "passed": 4,
       "failed": 0
     },
     "时间误差传播": {

@@ -100,7 +100,7 @@ function toast(s){$('#toast').textContent=s;$('#toast').classList.add('visible')
    ${field('命盘称呼',`<input name="name" aria-label="命盘称呼" value="${esc(i.name)}" maxlength="30" placeholder="为这张命盘取个名字">`,'可不填')}
    ${field('传统男女参数',`<div class="segmented"><button type="button" data-gender="male" class="${i.gender==='male'?'selected':''}" aria-pressed="${i.gender==='male'}">男 · 乾造</button><button type="button" data-gender="female" class="${i.gender==='female'?'selected':''}" aria-pressed="${i.gender==='female'}">女 · 坤造</button></div>`)}
    ${field('出生日期',`<div class="segmented" style="margin-bottom:9px"><button type="button" data-calendar="solar" class="${i.calendar==='solar'?'selected':''}" aria-pressed="${i.calendar==='solar'}">公历</button><button type="button" data-calendar="lunar" class="${i.calendar==='lunar'?'selected':''}" aria-pressed="${i.calendar==='lunar'}">农历</button></div><input name="date" aria-label="出生日期" type="${i.calendar==='lunar'?'text':'date'}" value="${esc(i.date)}" min="1901-01-01" max="2099-12-31" placeholder="YYYY-MM-DD" required>${i.calendar==='lunar'?`<span class="check-label"><input type="checkbox" name="leap" ${checked(i.leap)}>该月为闰月</span>`:''}`)}
-   ${field('出生时间',`<input name="time" aria-label="出生时间" type="time" step="60" value="${esc(i.time)}" ${i.unknownTime?'disabled':''}><span class="check-label"><input type="checkbox" name="unknownTime" ${checked(i.unknownTime)}>出生时刻不详，保留候选盘</span>`,'记录到分钟')}
+   ${field('出生时间',`<input name="time" aria-label="出生时间" type="time" step="60" value="${esc(i.time)}" ${i.unknownTime?'disabled':''}><span class="check-label"><input type="checkbox" name="unknownTime" ${checked(i.unknownTime)}>出生时刻不详：只排年、月、日三柱，并保留候选时柱</span>`,'记录到分钟')}
    <div class="field"><span class="field-label">出生地点<small>省 → 市 → 区县，自动取经度</small></span><div id="geo-wrap">${geoHTML(i)}</div><div id="place-hit-box">${placeMatchHTML(i)}</div><input type="hidden" name="place" value="${esc(i.place)}"></div>
    ${field('排盘时间口径',`<div class="segmented"><button type="button" data-clock="true" class="${i.clock==='true'?'selected':''}" aria-pressed="${i.clock==='true'}">真太阳时</button><button type="button" data-clock="mean" class="${i.clock==='mean'?'selected':''}" aria-pressed="${i.clock==='mean'}">平太阳时</button><button type="button" data-clock="civil" class="${i.clock==='civil'?'selected':''}" aria-pressed="${i.clock==='civil'}">钟表时</button></div><p class="micro-note">真太阳时＝钟表时＋（出生地经度−时区标准经线）×4分钟＋均时差。子平以太阳实际位置定时辰，默认启用；想对照原钟表读数时可切到「钟表时」。</p>`)}
    <details class="advanced" ${state.error?'open':''}><summary>高级设置与计算约定</summary>
@@ -161,9 +161,9 @@ function toast(s){$('#toast').textContent=s;$('#toast').classList.add('visible')
    <div class="checklist">${steps.map(([mark,title,desc,lesson],i)=>{const on=done.includes(String(i));return `<div class="check-row"><button type="button" class="check-step ${on?'done':''}" data-step="${i}" aria-pressed="${on}"><span class="check-mark">${on?'✓':mark}</span><span class="check-body"><b>${i+1}. ${esc(title)}</b><em>${esc(desc)}</em></span></button><a class="check-link" href="#learn/${lesson}">${lesson}</a></div>`;}).join('')}</div>
    <p class="micro-note">勾选只存在本机，用来提醒哪几步还没核；点右侧编号可跳到对应课程。<a href="#learn/L01">→ L01 先区分五种“正确”</a></p></section>`;
  }
- function chartTable(c){
-   const labels=['年柱','月柱','日柱','时柱'],th=k=>`<td class="term" title="${esc(TERMS[k]||'')}">${k}</td>`;
-   const ss=X.shensha(c),pos=['年','月','日','时'];
+  function chartTable(c){
+   const allLabels=['年柱','月柱','日柱','时柱'],labels=allLabels.slice(0,c.details.length),th=k=>`<td class="term" title="${esc(TERMS[k]||'')}">${k}</td>`;
+   const ss=X.shensha(c),pos=['年','月','日','时'].slice(0,c.details.length);
    const ssAt=pos.map((p,i)=>ss.filter(r=>r.found.some(f=>f.pos===p+'干'||f.pos===p+'支'||f.pos===p)).map(r=>r.name));
    return `<table class="chart-table" aria-label="四柱命盘"><thead><tr><th>四柱</th>${labels.map((x,i)=>`<th class="${i===2?'day-col':''}">${x}</th>`).join('')}</tr></thead><tbody>
    <tr class="gods">${th('主星')}${c.details.map((p,i)=>`<td class="${i===2?'day-col':''}">${i===2?'日主 · '+(c.input.gender==='male'?'乾':'坤'):p.god}</td>`).join('')}</tr>
@@ -176,7 +176,7 @@ function toast(s){$('#toast').textContent=s;$('#toast').classList.add('visible')
    <tr>${th('空亡')}${c.details.map((p,i)=>`<td class="${i===2?'day-col':''}">${p.void}</td>`).join('')}</tr>
    <tr>${th('纳音')}${c.details.map((p,i)=>`<td class="${i===2?'day-col':''}">${p.nayin}</td>`).join('')}</tr>
    <tr>${th('神煞')}${ssAt.map((list,i)=>`<td class="${i===2?'day-col':''}"><span class="ss-inline">${list.length?list.map(n=>`<em>${esc(String(n).replace(/（[^）]*）/g,''))}</em>`).join(''):'—'}</span></td>`).join('')}</tr>
-   </tbody></table>`;
+   </tbody></table>${c.hourUnknown?`<p class="chart-hour-note"><b>时柱不详</b>本表只列年、月、日三柱。子女宫、时干十神、时支神煞，以及需要时柱参与的合冲关系，本次一律从略；其余判读与四柱俱全时同法。</p>`:''}`;
  }
  function chartViewTabs(){
     const VIEWS=[['basic','基本排盘'],['pro','专业细盘'],['notes','断事笔记']];
@@ -294,6 +294,7 @@ function toast(s){$('#toast').textContent=s;$('#toast').classList.add('visible')
    /* 原局四柱用完整结果（含整柱自判与季节类）；大运、流年柱只用字位查法 */
    const ssFor=col=>col.kind==='natal'?ssAt[col.i]:(X.shenshaAt?X.shenshaAt(c,col.pillar):[]);
    return `<div class="pro-head"><span>第${li+1}步大运 ${row.pillar}（${row.year}起）</span><span>${year} 年 ${Z.annual(year)}</span><span>流月按节气，流年按立春</span></div>
+   ${c.hourUnknown?'<p class="chart-hour-note"><b>时柱不详</b>本表列流年、大运与年、月、日三柱，时柱一列从略。</p>':''}
    <div class="pro-wrap"><table class="chart-table pro-table" aria-label="专业细盘"><thead><tr><th>项目</th>${cols.map(col=>`<th class="${col.kind==='moving'?'pro-moving':''}${col.i===2?' day-col':''}">${col.label}</th>`).join('')}</tr></thead><tbody>
    <tr>${th('主星')}${cols.map(col=>cell(col,col.kind==='natal'&&col.i===2?'元'+(c.input.gender==='male'?'男':'女'):esc(Z.god(c.dayMaster,col.pillar[0])))).join('')}</tr>
    <tr class="stems">${th('天干')}${cols.map(col=>cell(col,`<span class="${cls(Z.element(col.pillar[0]))}">${col.pillar[0]}</span>`)).join('')}</tr>
@@ -310,7 +311,7 @@ function toast(s){$('#toast').textContent=s;$('#toast').classList.add('visible')
  function luckStartHTML(c){
    const rows=c.luck.rows,li=Math.min(state.luckIndex||0,rows.length-1),row=rows[li];
    const next=rows[li+1];
-   return `<div class="luck-start"><div><b>起运</b><span>出生后 ${c.luck.years} 年 ${c.luck.months} 个月 ${c.luck.days} 天 ${c.luck.hours} 时</span></div><div><b>交运</b><span>${row.year} 年 ${esc(localString(row.startUTC))}${next?`；下一步 ${next.year} 年`:'（第八步之后不再列）'}</span></div><div><b>顺逆</b><span>${c.luck.forward?'阳男阴女顺排':'阴男阳女逆排'}</span></div><div><b>年岁</b><span>当前第 ${li+1} 步 · 约 ${row.age} 周岁起</span></div></div>`;
+   return `<div class="luck-start"><div><b>起运</b><span>${c.hourUnknown?`出生后约 ${c.luck.years} 年 ${c.luck.months} 个月（时刻不详，取代表时刻推算）`:`出生后 ${c.luck.years} 年 ${c.luck.months} 个月 ${c.luck.days} 天 ${c.luck.hours} 时`}</span></div><div><b>交运</b><span>${row.year} 年 ${esc(localString(row.startUTC))}${next?`；下一步 ${next.year} 年`:'（第八步之后不再列）'}</span></div><div><b>顺逆</b><span>${c.luck.forward?'阳男阴女顺排':'阴男阳女逆排'}</span></div><div><b>年岁</b><span>当前第 ${li+1} 步 · 约 ${row.age} 周岁起</span></div></div>`;
  }
  function stripsHTML(c){    const rows=(window.ZipingReading&&window.ZipingReading.eightLuck?window.ZipingReading.eightLuck(c):null)||c.luck.rows,li=Math.min(state.luckIndex||0,rows.length-1),row=rows[li];
    const year=Number(state.annualYear)||new Date().getFullYear();
@@ -325,7 +326,7 @@ function toast(s){$('#toast').textContent=s;$('#toast').classList.add('visible')
  const branchOfHour=h=>Z.ZHI[Math.floor(((h+1)%24)/2)];
  const signed=m=>(m>=0?'+':'')+m.toFixed(2);
  function solarCard(c){
-   const s=c.solar;if(!s)return '';
+   const s=c.solar;if(!s||c.hourUnknown)return '';
    const hc=c.hourCompare;
    const cB=branchOfHour(hourOf(s.clockWall)),tB=branchOfHour(hourOf(s.trueWall));
    const zone=s.zoneMinutes/60,stdLon=s.zoneMinutes/4;
@@ -395,9 +396,9 @@ function toast(s){$('#toast').textContent=s;$('#toast').classList.add('visible')
  }
  function palaceCard(c){
    const ps=X.palaces(c);
-   return `<section class="card"><div class="card-head"><h2 class="card-title">四柱宫位</h2><span class="card-kicker">同一十神，落在不同宫位，事应不同</span></div>
+   return `<section class="card"><div class="card-head"><h2 class="card-title">${c.hourUnknown?'三柱宫位':'四柱宫位'}</h2><span class="card-kicker">同一十神，落在不同宫位，事应不同</span></div>
    <div class="palace-grid">${ps.map(p=>`<div class="palace-item ${p.index===2?'day':''}"><div class="palace-top"><b>${esc(p.pos)}</b>${pairHTML(p.pillar,'palace-pillar')}</div><div class="palace-scope">${esc(p.scope)}</div><div class="palace-stem">干 ${pairHTML(p.stem.char)}<span>${esc(p.stem.god)}</span></div><div class="palace-stem">支本气 <span>${esc(p.branch.main)}</span></div><p>${esc(p.note)}</p><small>${esc(p.theme)}</small></div>`).join('')}</div>
-   <p class="micro-note">年柱看根基与早年环境，月柱看父母兄弟与事业起点（月令同时定格局），日干为自身、日支为夫妻宫，时柱看子女与晚景。宫位只是坐标：同一关系落在此柱与落在彼柱，读法不同，但都不能凭一次冲合断定某位亲属必有何事。<a href="#learn/L09">→ L09 四柱的生成顺序</a></p></section>`;
+   <p class="micro-note">年柱看根基与早年环境，月柱看父母兄弟与事业起点（月令同时定格局），日干为自身、日支为夫妻宫，时柱看子女与晚景。${c.hourUnknown?'本盘出生时刻不详，时柱宫（子女与晚景）整体从略，不在此处补猜。':''}宫位只是坐标：同一关系落在此柱与落在彼柱，读法不同，但都不能凭一次冲合断定某位亲属必有何事。<a href="#learn/L09">→ L09 四柱的生成顺序</a></p></section>`;
  }
  function threeMethodsCard(c){
    const t=X.threeMethods(c);
@@ -428,7 +429,7 @@ function toast(s){$('#toast').textContent=s;$('#toast').classList.add('visible')
  }
  function warningHTML(c){const all=[...(c.warnings||[]),...placeWarnings(c)];return all.length?`<div class="warning"><strong>需要留意的时间与资料条件</strong>${all.map(w=>`<div>· ${esc(w)}</div>`).join('')}${c.uncertain?`<div style="margin-top:8px">候选组合：${c.timeAlternatives.map(a=>a.pillars.join(' ')).join(' ／ ')}</div>`:''}</div>`:'';}
  function selectedLuck(){return state.chart?.luck?.rows[state.luckIndex];}
- function luckHTML(c){const l=c.luck,row=selectedLuck();return `<section class="card"><div class="card-head"><h2 class="card-title">大运 · 流年</h2><span class="card-kicker">点选大运，展开流年</span></div><div class="luck-explain"><strong>${l.forward?'顺行':'逆行'}</strong> · 出生后 ${l.years}年${l.months}月${l.days}日${l.hours}时 起运<br>交运：${esc(localString(l.startUTC))}（出生地时区）</div><div class="pillar-legend">${Z.ELEMENTS.map(e=>`<span class="${cls(e)}"><i></i>${e}</span>`).join('')}<em>天干按本字五行、地支按本气五行分别着色</em></div><div class="luck-scroll">${l.rows.map((r,i)=>`<button class="luck-item ${state.luckIndex===i?'active':''}" data-luck="${i}" aria-pressed="${state.luckIndex===i}"><span class="luck-year">${r.year}</span><span class="luck-age">约${r.age}周岁起</span>${pairHTML(r.pillar,'luck-pillar')}<span class="luck-god">${r.detail.god}</span></button>`).join('')}</div><div class="luck-detail"><div class="annual-strip">${Array.from({length:11},(_,i)=>{const y=row.year+i,ap=Z.annual(y);return `<button class="annual-chip ${state.annualYear===y?'active':''}" data-annual="${y}">${y} ${pairHTML(ap)}</button>`;}).join('')}</div>${state.annualYear?annualHTML(c,state.annualYear):'<p class="micro-note">流年柱按立春切换；交运年可能横跨两步大运，不能只看公历年份归运。</p>'}</div></section>`;}
+ function luckHTML(c){const l=c.luck,row=selectedLuck();return `<section class="card"><div class="card-head"><h2 class="card-title">大运 · 流年</h2><span class="card-kicker">点选大运，展开流年</span></div><div class="luck-explain"><strong>${l.forward?'顺行':'逆行'}</strong> · ${c.hourUnknown?`出生后约 ${l.years}年${l.months}月 起运（时刻不详，按该日代表时刻推算，交运年月不宜精确到月）`:`出生后 ${l.years}年${l.months}月${l.days}日${l.hours}时 起运<br>交运：${esc(localString(l.startUTC))}（出生地时区）`}</div><div class="pillar-legend">${Z.ELEMENTS.map(e=>`<span class="${cls(e)}"><i></i>${e}</span>`).join('')}<em>天干按本字五行、地支按本气五行分别着色</em></div><div class="luck-scroll">${l.rows.map((r,i)=>`<button class="luck-item ${state.luckIndex===i?'active':''}" data-luck="${i}" aria-pressed="${state.luckIndex===i}"><span class="luck-year">${r.year}</span><span class="luck-age">约${r.age}周岁起</span>${pairHTML(r.pillar,'luck-pillar')}<span class="luck-god">${r.detail.god}</span></button>`).join('')}</div><div class="luck-detail"><div class="annual-strip">${Array.from({length:11},(_,i)=>{const y=row.year+i,ap=Z.annual(y);return `<button class="annual-chip ${state.annualYear===y?'active':''}" data-annual="${y}">${y} ${pairHTML(ap)}</button>`;}).join('')}</div>${state.annualYear?annualHTML(c,state.annualYear):'<p class="micro-note">流年柱按立春切换；交运年可能横跨两步大运，不能只看公历年份归运。</p>'}</div></section>`;}
  function annualHTML(c,year){
    const p=Z.annual(year);const rel=c.pillars.map((x,i)=>({label:['年柱','月柱','日柱','时柱'][i],items:Z.relations([x,p]).filter(r=>r.type==='地支六冲'||r.type==='地支六合'||r.type==='天干五合')})).filter(x=>x.items.length);
    const months=X.monthLuck(year);
@@ -465,6 +466,12 @@ function toast(s){$('#toast').textContent=s;$('#toast').classList.add('visible')
     <div class="wa-row"><b>今年</b><span class="wa-tag">${cur&&cur.year?esc(cur.year.pillar):esc(Z.annual(nowYear))}</span><p>${cur&&cur.year?esc(cur.year.lines.slice(0,3).join('')):esc('本步运内没有今年的分段。')}</p></div>
     <p class="micro-note">这是程序按本页口径给出的判读，不是标准答案；你写的和它不一样，先检查是不是漏了证据，再决定谁对。往下十二步，就是把这六行展开成一份完整批盘。</p>
    </div></section>`;
+ }
+ /* 时柱不详时，「验盘」这一步改成列出这一天出现过的时柱：反推时辰正是它的用途 */
+ function hourCandHTML(c){
+   const seen=new Set(),out=[];
+   (c.candidates||[]).forEach(x=>{const p=x.pillars&&x.pillars[3];if(!p||seen.has(p))return;seen.add(p);out.push(p);});
+   return out.map(p=>`<div class="cand-item"><b>${Z.ZHI.indexOf(p[1])>=0?Z.ZHI[Z.ZHI.indexOf(p[1])]+'时':'候选时辰'}</b><span class="cand-pillar">${pairHTML(p,'pl-pair')}</span><small>时干${esc(Z.god(c.dayMaster,p[0]))} · 时支藏${Z.HIDDEN[Z.ZHI.indexOf(p[1])].split('').map(st=>st+Z.god(c.dayMaster,st)).join('、')}</small></div>`).join('');
  }
  function workStep(title,n,why,data,ask,ref,pitfall,lesson){
    const key='s'+n,val=esc(state.work[key]||'');
@@ -576,7 +583,7 @@ function learnAIHTML(l){
 function workHTML(){
    const c=state.chart&&!state.chart.unknownTime&&!state.chart.uncertain?state.chart:null;
    if(!c)return head('批盘带练','对着真实盘面，按八步走完一次完整批盘；每一步都有可核对的数据和参考答案。','PRACTICE · 八步批盘')+`<div class="card empty"><h3>先建立一张命盘</h3><p>带练台用你排盘页的当前命盘。先去起一张盘，再回来按八步走。</p><a class="button primary" href="#chart">去排盘 →</a></div>`;
-   const cands=candidateHours(c),st=X.strengthScore(c),gj=X.geju(c),tm=X.threeMethods(c),ps=X.palaces(c),ss=X.shensha(c),ty=X.taiYuan(c),ys=D.yongshen(c);
+   const cands=c.hourUnknown?[]:candidateHours(c),st=X.strengthScore(c),gj=X.geju(c),tm=X.threeMethods(c),ps=X.palaces(c),ss=X.shensha(c),ty=X.taiYuan(c),ys=D.yongshen(c);
    const row=c.luck.rows[state.luckIndex]||c.luck.rows[0];
    const year=new Date().getUTCFullYear(),flags=X.annualFlags(c,row.pillar,Z.annual(year));
    const done=Object.keys(state.work).filter(k=>String(state.work[k]||'').trim().length>0).length;
@@ -612,8 +619,8 @@ function workHTML(){
     '把神煞当结论："命带羊刃所以脾气暴"——标签化之后就停了思考。','L13')+
 
    workStep('验盘：用已知经历反推时辰',4,'这是新手最常跳过、也最救命的一步。时辰不确定时，先拿已知的事去对。',
-    `<div class="work-data"><div class="kv"><b>三个候选时辰的差异</b></div>
-     <div class="cand-grid">${cands.map((x,i)=>`<div class="cand-item ${x.pillars.join()===c.pillars.join()?'cur':''}"><b>${['前一时辰','当前读数','后一时辰'][i]}</b><span class="cand-time">${esc(x.solar?x.solar.trueWall.slice(11,16):x.clock.slice(11,16))}</span><span class="cand-pillar">${pairHTML(x.pillars[3],'pl-pair')}</span><small>时干${esc(x.details[3].god)} · 时支藏${x.details[3].hidden.map(h=>h.stem+h.god).join('、')}</small><small>起运 ${x.luck.rows[0].year}年 ${esc(x.luck.rows[0].pillar)}</small></div>`).join('')}</div>
+    `<div class="work-data"><div class="kv"><b>${c.hourUnknown?'这一天出现过的时柱（用已知经历反推）':'三个候选时辰的差异'}</b></div>
+     <div class="cand-grid">${c.hourUnknown?hourCandHTML(c):cands.map((x,i)=>`<div class="cand-item ${x.pillars.join()===c.pillars.join()?'cur':''}"><b>${['前一时辰','当前读数','后一时辰'][i]}</b><span class="cand-time">${esc(x.solar?x.solar.trueWall.slice(11,16):x.clock.slice(11,16))}</span><span class="cand-pillar">${pairHTML(x.pillars[3],'pl-pair')}</span><small>时干${esc(x.details[3].god)} · 时支藏${x.details[3].hidden.map(h=>h.stem+h.god).join('、')}</small><small>起运 ${x.luck.rows[0].year}年 ${esc(x.luck.rows[0].pillar)}</small></div>`).join('')}</div>
      <div class="kv"><b>可用来校时的事件</b>有明显年月、影响大、不易记错：重大搬迁、升学或中断学业、第一次长期离乡、结婚或离婚、子女出生、重大手术、职业性质变化、购房迁居。</div>
      <div class="kv"><b>不宜使用</b>性格自评、日常情绪、短期得失、"我感觉财运一般"这类宽泛描述。</div></div>
      <p class="micro-note">判定标准：三件以上独立事件都对上，才可采信；只对上一件，多半是巧合。核对时不要把候选盘的解释先说给对方听，避免他无意中迎合。校时本质是概率筛选，最终记录应写作"推定时辰"，与出生证的确定时间分开。</p>`,
@@ -711,7 +718,7 @@ function workHTML(){
    const c=state.chart;
    if(state.error)return `<div class="card empty"><h3>还不能起盘</h3><p>${esc(state.error)}</p></div>`;
    if(!c)return `<div class="card empty"><h3>从一张命盘开始</h3><p>填写出生信息，选择计算口径后起盘。</p></div>`;
-   return `${!c?'<div class="card empty"><h3>从一张命盘开始</h3><p>填写出生信息，选择计算口径后起盘。</p></div>':c.unknownTime?unknownHTML(c):`<div class="results-column">${warningHTML(c)}<section class="card"><div class="chart-summary"><div><h2>${esc(c.input.name)} ${tag(c.input.gender==='male'?'乾造':'坤造')}${c.input.demo?tag('教学示范','green'):''}</h2><div class="chart-meta"><span>公历 <b>${esc(c.civil.slice(0,16))}</b></span><span>${esc(c.input.place)} · ${esc(c.input.timezone)}</span></div><div class="chart-meta"><span>农历 ${esc(c.lunar)} <span title="按同一瞬间的北京时间日期展示">（UTC+8）</span></span></div></div><span class="tag green">本机计算</span></div><div class="chart-settings"><span>${clockName(c)}</span><span>${Number(c.input.dayBoundary)===23?'23点':'0点'}换日</span><span>立春换年 · 十二节换月</span></div>${chartViewTabs()}<div id="chart-body">${chartBodyHTML(c)}</div><div class="chart-caption"><span>日时计算读数：${esc(c.clock)}${c.input.clock==='true'?' · 均时差 '+c.correction.toFixed(2)+'分':''}</span><button class="text-button" data-action="calculation-details">计算依据 ↗</button></div></section>${solarCard(c)}${luckHTML(c)}<div class="below-grid">${elementsHTML(c)}${relationsHTML(c)}</div><div class="below-grid">${strengthScoreCard(c)}${gejuCard(c)}</div><div class="below-grid">${shenshaCard(c)}${energyCard(c)}</div><div class="below-grid">${palaceCard(c)}${threeMethodsCard(c)}</div>${checklistHTML(c)}<div class="analysis-cta"><div><h3>从命盘，读到命理</h3><p>分清计算事实与传统解释，按步骤展开这张命盘。</p></div><div class="actions"><a href="#analysis" class="button primary">查看八字详批 →</a><a href="#ai" class="button ai-jump">✦ AI 批盘</a></div></div></div>`}`;
+   return `${!c?'<div class="card empty"><h3>从一张命盘开始</h3><p>填写出生信息，选择计算口径后起盘。</p></div>':c.unknownTime?unknownHTML(c):`<div class="results-column">${warningHTML(c)}<section class="card"><div class="chart-summary"><div><h2>${esc(c.input.name)} ${tag(c.input.gender==='male'?'乾造':'坤造')}${c.input.demo?tag('教学示范','green'):''}${c.hourUnknown?tag('时柱不详','wine'):''}</h2><div class="chart-meta"><span>公历 <b>${c.hourUnknown?esc(c.input.date)+'　时刻不详':esc(c.civil.slice(0,16))}</b></span><span>${esc(c.input.place)} · ${esc(c.input.timezone)}</span></div><div class="chart-meta"><span>农历 ${esc(c.lunar)} <span title="按同一瞬间的北京时间日期展示">（UTC+8）</span></span></div></div><span class="tag green">本机计算</span></div><div class="chart-settings"><span>${clockName(c)}</span><span>${Number(c.input.dayBoundary)===23?'23点':'0点'}换日</span><span>立春换年 · 十二节换月</span></div>${chartViewTabs()}<div id="chart-body">${chartBodyHTML(c)}</div><div class="chart-caption"><span>${c.hourUnknown?`时柱不详 · 按该日代表时刻 ${esc(c.repTime||'')} 起盘，日时柱不下结论`: `日时计算读数：${esc(c.clock)}${c.input.clock==='true'?' · 均时差 '+c.correction.toFixed(2)+'分':''}`}</span><button class="text-button" data-action="calculation-details">计算依据 ↗</button></div></section>${solarCard(c)}${luckHTML(c)}<div class="below-grid">${elementsHTML(c)}${relationsHTML(c)}</div><div class="below-grid">${strengthScoreCard(c)}${gejuCard(c)}</div><div class="below-grid">${shenshaCard(c)}${energyCard(c)}</div><div class="below-grid">${palaceCard(c)}${threeMethodsCard(c)}</div>${checklistHTML(c)}<div class="analysis-cta"><div><h3>从命盘，读到命理</h3><p>分清计算事实与传统解释，按步骤展开这张命盘。</p></div><div class="actions"><a href="#analysis" class="button primary">查看八字详批 →</a><a href="#ai" class="button ai-jump">✦ AI 批盘</a></div></div></div>`}`;
  }
  function chartHTML(){
    return head('八字排盘','由出生信息起盘，让每一个干支都有据可循。','CHART · 四柱八字',btn('↻ 载入示例','demo')+btn('↓ 导出命盘','export-json')+btn('＋ 保存命盘','save',true))+`<div class="two-col">${formHTML()}<div id="chart-results">${chartResultsHTML()}</div></div>`;
@@ -896,7 +903,14 @@ function dialog(title,html){$('#dialog-title').textContent=title;$('#dialog-body
          if(hint0){const nt=i2.placeHit&&i2.placeHit.found?`已按${i2.placeHit.name||'新地点'}重算时柱：${i2.placeHit.lon.toFixed(2)}°E`:'地点已更新';hint0.textContent=nt;hint0.style.color='#5d7a4a';}
        }
      }
-     if(['unknownTime','dayBoundary'].includes(e.target.name))render();
+     if(e.target.name==='unknownTime'){
+       // 先同步草稿再重绘，否则重绘会拿旧草稿把勾去掉，看起来像「点了没反应」
+       const d=getForm();
+       // 勾选后时间框被禁用、取不到值；保留已填的读数，取消勾选时仍能回填
+       if(d.unknownTime&&!d.time)d.time=state.draft.time||'';
+       state.draft=d;render();
+     }
+     else if(e.target.name==='dayBoundary'){state.draft=getForm();render();}
      else if(e.target.closest('#birth-form')&&/^(date|time|timezone|longitude|timeUncertainty)$/.test(e.target.name||'')){
        const i3=getForm();state.draft=i3;
        if(state.chart&&calc(i3)){const box=$('#chart-results');if(box)box.innerHTML=chartResultsHTML();}
@@ -1253,7 +1267,7 @@ function eightHTML(){
 function analysisHTML(){
   const c=state.chart;if(!c||c.unknownTime||c.uncertain)return head('八字详批','先有可核对的命盘，再展开条件分析。','READING · 结构详析')+`<div class="card empty"><h3>${c?.unknownTime?'时刻未知，暂不生成唯一详批':c?.uncertain?'时间范围跨过干支边界，暂不生成唯一详批':'请先建立命盘'}</h3><p>先处理时间与候选，再阅读身强身弱、人生议题、八步大运和流年。</p><a class="button primary" href="#chart">返回排盘 →</a></div>`;
   const sections=reportSections(c),lucks=R.eightLuck(c),strength=R.strength(c),vd=strengthVerdict(c),says=sectionSays(c);
-  return head('八字详批','先读原局，再按八步大运与立春流年展开：每项都有事实、传统条件和待核事项。','READING · 八运逐年',btn('↓ 导出完整详批','export-report')+btn('▧ 打印报告','print')+'<a class="button" href="#flow">☰ 批盘流程</a><a class="button" href="#eight">☰ 八步解盘</a><a class="button ai-jump" href="#ai">✦ AI 批盘</a>')+`<div class="analysis-layout"><aside class="card report-toc"><h3>本盘阅读目录</h3><a href="#ai" class="toc-ai"><strong>✦ AI 批盘 · 单独一页问它</strong></a><a href="#analysis" data-scroll="report-conclusion"><strong>结论摘要 · 先看判断</strong></a><a href="#analysis" data-scroll="report-gates"><strong>过三关 · 验一验</strong></a>${sections.map((s,i)=>`<a href="#analysis" data-scroll="${s.id}">${String(i+1).padStart(2,'0')} ${esc(s.title.split('：')[0])}</a>`).join('')}<a href="#analysis" data-scroll="eight-luck"><strong>八步大运 · 逐年详读</strong></a>${lucks.map(l=>`<a href="#analysis" data-luck-report="${l.number}">第${l.number}运 ${l.pillar} · ${l.year}起</a>`).join('')}<small>固定计算与原创条件说明。未连接外部模型，未认证复杂格局或预测准确率。</small></aside><div class="report">${window.ZipingAI?window.ZipingAI.entryHTML():""}${conclusionHTML(c)}<section class="card report-banner"><div class="eyebrow">PERSONAL READING · V0.9.21</div><h2>${esc(c.input.name)} · ${c.input.gender==='male'?'男命 / 乾造':'女命 / 坤造'}详读</h2><p>${c.pillars.join('　')}<br>${esc(c.input.place)} · ${esc(c.input.timezone)} · ${clockName(c)}</p><div class="insight-grid"><div class="insight"><small>日主</small><strong>${c.dayMaster} · ${Z.polar(c.dayMaster)}${Z.element(c.dayMaster)}</strong></div><div class="insight"><small>普通扶抑工作判断</small><strong>${esc(vd.scoreSide)} · ${vd.score} 分</strong><em class="insight-sub">规则初筛：${esc(vd.ruleLabel)}${vd.conflict?' · 与分数相反':vd.undecided?' · 未定论':''}</em></div><div class="insight"><small>研读范围</small><strong>8步大运 · ${lucks.reduce((n,l)=>n+l.years.length,0)}个流年分段</strong></div></div><p class="micro-note">逐年条目含交运前后的部分立春年；同一年在两步运各显示其有效窗口。传统解释不是已核实人生事实。</p></section>${warningHTML(c)}${sections.map((s,i)=>reportCard(s,i,says)).join('')}${threeGatesHTML(c)}${eightLuckHTML(c,lucks)}<div class="analysis-cta"><div><h3>看到判断，也能复核为什么</h3><p>基础总表、旺衰四栏、婚姻事业财富健康六亲和应期专题均可单独学习。</p></div><a class="button primary" href="#learn/basics">打开基础与旺衰工具 →</a></div></div></div>`;
+  return head('八字详批','先读原局，再按八步大运与立春流年展开：每项都有事实、传统条件和待核事项。','READING · 八运逐年',btn('↓ 导出完整详批','export-report')+btn('▧ 打印报告','print')+'<a class="button" href="#flow">☰ 批盘流程</a><a class="button" href="#eight">☰ 八步解盘</a><a class="button ai-jump" href="#ai">✦ AI 批盘</a>')+`<div class="analysis-layout"><aside class="card report-toc"><h3>本盘阅读目录</h3><a href="#ai" class="toc-ai"><strong>✦ AI 批盘 · 单独一页问它</strong></a><a href="#analysis" data-scroll="report-conclusion"><strong>结论摘要 · 先看判断</strong></a><a href="#analysis" data-scroll="report-gates"><strong>过三关 · 验一验</strong></a>${sections.map((s,i)=>`<a href="#analysis" data-scroll="${s.id}">${String(i+1).padStart(2,'0')} ${esc(s.title.split('：')[0])}</a>`).join('')}<a href="#analysis" data-scroll="eight-luck"><strong>八步大运 · 逐年详读</strong></a>${lucks.map(l=>`<a href="#analysis" data-luck-report="${l.number}">第${l.number}运 ${l.pillar} · ${l.year}起</a>`).join('')}<small>固定计算与原创条件说明。未连接外部模型，未认证复杂格局或预测准确率。</small></aside><div class="report">${window.ZipingAI?window.ZipingAI.entryHTML():""}${conclusionHTML(c)}<section class="card report-banner"><div class="eyebrow">PERSONAL READING · V0.9.22</div><h2>${esc(c.input.name)} · ${c.input.gender==='male'?'男命 / 乾造':'女命 / 坤造'}详读</h2><p>${c.pillars.join('　')}<br>${esc(c.input.place)} · ${esc(c.input.timezone)} · ${clockName(c)}</p><div class="insight-grid"><div class="insight"><small>日主</small><strong>${c.dayMaster} · ${Z.polar(c.dayMaster)}${Z.element(c.dayMaster)}</strong></div><div class="insight"><small>普通扶抑工作判断</small><strong>${esc(vd.scoreSide)} · ${vd.score} 分</strong><em class="insight-sub">规则初筛：${esc(vd.ruleLabel)}${vd.conflict?' · 与分数相反':vd.undecided?' · 未定论':''}</em></div><div class="insight"><small>研读范围</small><strong>8步大运 · ${lucks.reduce((n,l)=>n+l.years.length,0)}个流年分段</strong></div></div><p class="micro-note">逐年条目含交运前后的部分立春年；同一年在两步运各显示其有效窗口。传统解释不是已核实人生事实。</p></section>${warningHTML(c)}${sections.map((s,i)=>reportCard(s,i,says)).join('')}${threeGatesHTML(c)}${eightLuckHTML(c,lucks)}<div class="analysis-cta"><div><h3>看到判断，也能复核为什么</h3><p>基础总表、旺衰四栏、婚姻事业财富健康六亲和应期专题均可单独学习。</p></div><a class="button primary" href="#learn/basics">打开基础与旺衰工具 →</a></div></div></div>`;
  }
  function noteParagraphs(n){return [['结构与根气',n.structure],['婚姻与关系',n.marriage],['事业与学习',n.career],['财运与财富层级',n.wealth],['健康',n.health],['子女与照顾责任',n.children],['父母与家庭支持',n.parents],['兄弟姐妹与同辈',n.siblings]].map(([t,p])=>`<div class="year-topic"><h4>${t}</h4><p>${esc(p)}</p></div>`).join('');}
  function eightLuckHTML(c,lucks){

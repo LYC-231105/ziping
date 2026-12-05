@@ -79,7 +79,7 @@
     return [
       `称谓：${c.input.name}；${c.input.gender === 'male' ? '乾造（男）' : '坤造（女）'}`,
       `出生：${c.civil}（${c.input.place}，${c.input.timezone}，${c.input.clock === 'civil' ? '钟表时' : c.input.clock === 'mean' ? '平太阳时' : '真太阳时'}）`,
-      `四柱：${c.pillars.join(' ')}`,
+      `四柱：${c.pillars.join(' ')}${c.hourUnknown ? '　时柱不详（只立年、月、日三柱）' : ''}`,
       rows.join('；'),
       `旺衰：得令 ${sc.items[0].score}/40、得地 ${sc.items[1].score}/35、得势 ${sc.items[2].score}/25，合计 ${sc.total}（${sc.grade}）`,
       ys ? `判定：${ys.level}；喜 ${ys.favorGods}；忌 ${ys.avoidGods}；${ys.elements}；调候 ${ys.climate}` : '',
@@ -87,6 +87,9 @@
       `神煞：${ss.join('、') || '本页表未命中'}`,
       `大运：${luck}`,
       `起运：出生后 ${c.luck.years} 年 ${c.luck.months} 月 ${c.luck.days} 天 ${c.luck.hours} 时，${c.luck.forward ? '顺行' : '逆行'}`,
+      c.hourUnknown
+        ? '时柱口径：出生时刻不详，本盘只有年、月、日三柱。不得虚构时柱、时干十神、时支神煞或子女宫；谈到这些要明确说「时柱不详，此处不下结论」，并把话题收回三柱能支持的范围。'
+        : '',
     ]
       .filter(Boolean)
       .join('\n');
@@ -385,7 +388,14 @@
 
   function bubbleHTML(m, i) {
     const isUser = m.role === 'user';
-    return `<div class="ai-msg ${isUser ? 'user' : 'bot'}" data-i="${i}"${m.live ? ' data-live' : ''}><span class="ai-who">${isUser ? '你' : 'AI'}</span><div class="ai-bubble${m.bad ? ' bad' : ''}">${bubbleBody(m)}</div></div>`;
+    // 回答下面挂「复制」「重新生成」，与常见对话式 AI 一致；用户自己的提问不挂
+    const acts =
+      !isUser && !m.live && m.content
+        ? `<div class="ai-acts"><button type="button" class="ai-act" data-ai-copy="${i}">复制</button>${
+            i === S.msgs.length - 1 && !S.busy ? `<button type="button" class="ai-act" data-ai-retry="${i}">重新生成</button>` : ''
+          }</div>`
+        : '';
+    return `<div class="ai-msg ${isUser ? 'user' : 'bot'}" data-i="${i}"${m.live ? ' data-live' : ''}><span class="ai-who">${isUser ? '你' : 'AI'}</span><div class="ai-bubble${m.bad ? ' bad' : ''}">${bubbleBody(m)}</div>${acts}</div>`;
   }
 
   const CHIPS = [
@@ -482,6 +492,14 @@
     }
     S.msgs.push({ role: 'user', content: q });
     S.msgs.push({ role: 'assistant', content: '', live: true });
+    // 发出即清空：输入框、草稿、行高一起复位。草稿不清空的话，之后任何一次重绘都会把
+    // 已经发出去的问题重新填回输入框，看起来像“AI 答完了提示词还在”。
+    const box = document.getElementById('ai-input');
+    if (box) {
+      box.value = '';
+      box.style.height = 'auto';
+    }
+    S.draft = '';
     saveThread();
     renderThread();
     setBusy(true);
@@ -756,8 +774,49 @@
     if (S.bound) return;
     S.bound = true;
     document.addEventListener('click', async (e) => {
-      const t = e.target.closest('[data-ai-send],[data-ai-stop],[data-ai-clear],[data-ai-model],[data-ai-chip]');
+      const t = e.target.closest('[data-ai-send],[data-ai-stop],[data-ai-clear],[data-ai-model],[data-ai-chip],[data-ai-copy],[data-ai-retry]');
       if (!t) return;
+
+      if (t.dataset.aiCopy !== undefined) {
+        const m = S.msgs[Number(t.dataset.aiCopy)];
+        if (!m || !m.content) return;
+        const done = () => {
+          t.textContent = '已复制';
+          setTimeout(() => (t.textContent = '复制'), 1400);
+        };
+        const fallback = () => {
+          const ta = document.createElement('textarea');
+          ta.value = m.content;
+          ta.setAttribute('readonly', '');
+          ta.style.cssText = 'position:fixed;top:-1000px;opacity:0';
+          document.body.appendChild(ta);
+          ta.select();
+          try {
+            document.execCommand('copy');
+            done();
+          } catch {}
+          ta.remove();
+        };
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(m.content).then(done, fallback);
+        } else {
+          fallback();
+        }
+        return;
+      }
+      if (t.dataset.aiRetry !== undefined) {
+        if (S.busy) return;
+        // 回退到这条回答对应的提问之前，再原样重发一次
+        let j = Number(t.dataset.aiRetry);
+        while (j > 0 && S.msgs[j].role !== 'user') j--;
+        const q = (S.msgs[j] && S.msgs[j].content) || '';
+        if (!q) return;
+        S.msgs = S.msgs.slice(0, j);
+        saveThread();
+        renderThread(false);
+        send(q);
+        return;
+      }
 
       if (t.dataset.aiModel) {
         write({ ...read(), provider: t.dataset.aiModel });
@@ -774,8 +833,15 @@
       if (t.hasAttribute('data-ai-clear')) {
         if (S.busy) return;
         S.msgs = [];
+        S.draft = '';
         saveThread();
         renderThread(false);
+        const ta = document.getElementById('ai-input');
+        if (ta) {
+          ta.value = '';
+          ta.style.height = 'auto';
+          ta.focus({ preventScroll: true });
+        }
         const btn = document.querySelector('[data-ai-send]');
         if (btn) btn.textContent = '开始对话';
         status('已清空这段对话', '');

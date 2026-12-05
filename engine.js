@@ -143,12 +143,43 @@
     const a=calendarDate(input);
     if(input.unknownTime){
       // Enumerate the whole local date. Include exact jie instants as additional candidates.
-      const candidates=[],seen=new Set();const add=t=>{const local=zonedParts(t,input.timezone);if(local.slice(0,3).join()!==a.slice(0,3).join())return;const f=factsAt(input,local,t);const k=f.pillars.join();if(!seen.has(k)){seen.add(k);candidates.push({utc:t,pillars:f.pillars});}};
+      // all 保留未去重的每一档采样：候选按「柱组合」去重后，同时辰只剩最早一档，
+      // 拿它当代表时刻会偏出一两个时辰，选正午必须另看 all。
+      const candidates=[],seen=new Set(),all=[];
+      const add=t=>{const local=zonedParts(t,input.timezone);if(local.slice(0,3).join()!==a.slice(0,3).join())return;const f=factsAt(input,local,t);all.push({utc:t,pillars:f.pillars});const k=f.pillars.join();if(!seen.has(k)){seen.add(k);candidates.push({utc:t,pillars:f.pillars});}};
       for(let m=0;m<1440;m+=10){const aa=[...a.slice(0,3),Math.floor(m/60),m%60,0];resolveLocal(aa,input.timezone).forEach(add);}
       termsAround(wallStamp(a)).forEach(q=>[-1000,0,1000].forEach(delta=>add(q.utc+delta)));
       if(!candidates.length)throw Error('该本地日期没有可用时间，请检查历史时区记录。');
-      const stable=[0,1,2].map(i=>{const values=[...new Set(candidates.map(c=>c.pillars[i]))];return values.length===1?values[0]:null;});
-      return {input,unknownTime:true,partial:stable,candidates,warnings:['出生时刻未知，展示候选结构，不生成唯一时柱、唯一详批或准确交运时间。','候选按10分钟采样并补入节令边界；太阳时日界附近仍需原始时间记录。'],engine:'lunar-javascript 1.7.8 + ziping 0.1.0'};
+      // 取「该日占时最多的那一组」年月日柱做代表盘：时柱不下结论，其余照常算。
+      const tallyOf=i=>{const m=new Map();candidates.forEach(q=>{const v=q.pillars[i];if(v)m.set(v,(m.get(v)||0)+1);});return m;};
+      const pick=[0,1,2].map(i=>{let best=null,bn=-1;tallyOf(i).forEach((n,v)=>{if(n>bn){bn=n;best=v;}});return best;});
+      const pool=all.filter(q=>[0,1,2].every(i=>!pick[i]||q.pillars[i]===pick[i]));
+      const noonOpts=resolveLocal([...a.slice(0,3),12,0,0],input.timezone);
+      const noon=noonOpts.length?noonOpts[Math.min(1,noonOpts.length-1)]:wallStamp([...a.slice(0,3),12,0,0]);
+      const rep=(pool.length?pool:all).slice().sort((x,y)=>Math.abs(x.utc-noon)-Math.abs(y.utc-noon))[0];
+      const rp=zonedParts(rep.utc,input.timezone);
+      // 复用正常路径算出整盘，再截去时柱，这样大运、流年、旺衰都按同一口径
+      const base=calculate({...input,unknownTime:false,time:`${pad(rp[3])}:${pad(rp[4])}`});
+      const details=base.details.slice(0,3),life=base.life.slice(0,3);
+      const counts=Object.fromEntries(ELEMENTS.map(e=>[e,0]));
+      details.forEach(p=>{counts[p.element]++;counts[p.hidden[0].element]++;});
+      const roots=base.roots.filter(r=>r.position!=='时');
+      const relations=base.relations.filter(r=>!String(r.positions||'').includes('时'));
+      const unstable=[0,1,2].filter(i=>!pick[i]||tallyOf(i).size>1);
+      const warnings=[
+        '出生时刻不详：本次只立年、月、日三柱，时柱不下结论。凡依赖时柱的判读（子女宫、时干十神、时支神煞、时柱纳音）一律从略，其余照常计算。',
+        `起运与交运按该日代表时刻 ${pad(rp[3])}:${pad(rp[4])} 推算，误差在数个时辰以内，交运年月不宜精确到月。`,
+      ];
+      if(unstable.length)warnings.push(`这一天的${unstable.map(i=>['年柱','月柱','日柱'][i]).join('、')}在一天之内不止一种（跨过节令或换日线），这里取占时长最多的那一组，边界处请按原始记录复核。`);
+      warnings.push('候选按10分钟采样并补入节令边界；太阳时日界附近仍需原始时间记录。');
+      return {...base,
+        input:{...base.input,unknownTime:true,time:''},
+        unknownTime:false,hourUnknown:true,repTime:`${pad(rp[3])}:${pad(rp[4])}`,
+        partial:pick,candidates,
+        pillars:base.pillars.slice(0,3),details,life,counts,roots,relations,
+        hourCompare:null,ziAlternative:null,solarAlternatives:[],uncertain:false,timeAlternatives:[],
+        warnings:base.warnings.filter(w=>!/时柱|时辰分界/.test(w)).concat(warnings),
+        engine:'lunar-javascript 1.7.8 + ziping 0.1.0'};
     }
     const options=resolveLocal(a,input.timezone);
     if(!options.length)throw Error('这个本地时间因夏令时前拨而不存在，请核对原始出生记录。');
