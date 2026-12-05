@@ -1153,7 +1153,9 @@ body{-webkit-tap-highlight-color:rgba(118,43,50,.08)}
 
 /* ---------- 八步解盘 ---------- */
 .eight-page{display:grid;gap:18px;max-width:960px}
-.eight-card .eight-body{padding:0 var(--card-pad) var(--card-pad)}
+/* 八步页每块卡片的正文都用 .eight-body：不写成 .eight-card 限定，否则
+   「这四步的出处」这类 .eight-src 卡会拿不到内边距，文字直接贴着边框 */
+.eight-body{padding:0 var(--card-pad) var(--card-pad)}
 .eight-lead{font-size:13.5px;line-height:1.9;color:#6b6a5d;margin:0 0 14px}
 .eight-facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:0 0 14px}
 .eight-facts>div{border:1px solid var(--line);border-radius:7px;padding:9px 11px;background:#fffdf8}
