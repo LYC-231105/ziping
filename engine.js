@@ -69,9 +69,10 @@
     if(!validDate(raw))throw Error('公历日期无效，请检查月份天数；支持1901—2099年。');return raw;
   }
   function factsAt(input,a,utc){
-    const mode=input.clock||'civil',lon=Number(input.longitude),corr=mode==='true'?eot(utc):0;
+    const mode=input.clock||'civil',lonRaw=input.longitude,lon=Number(lonRaw),corr=mode==='true'?eot(utc):0;
     const wallClock=wallStamp(zonedParts(utc,input.timezone));
-    const lonOK=Number.isFinite(lon);
+    // 钟表时不必填出生地：经度为空时按「无经度」处理，不生成假的太阳时换算
+    const lonOK=lonRaw!==''&&lonRaw!=null&&Number.isFinite(lon)&&Math.abs(lon)<=180;
     const clock= mode==='civil'?wallClock : utc+lon*240000+corr*60000;
     const dayEC=solarAt(clock).getLunar().getEightChar();dayEC.setSect(Number(input.dayBoundary)===23?1:2);
     const bj=solarAt(utc+8*3600000).getLunar(),bjEC=bj.getEightChar();
@@ -135,7 +136,7 @@
     return out;
   }
   function calculate(input){
-    input={timezone:'Asia/Shanghai',clock:'true',gender:'male',dayBoundary:0,ziStem:'next',...input};
+    input={timezone:'Asia/Shanghai',clock:'civil',gender:'male',dayBoundary:0,ziStem:'next',...input};
     if(!['civil','mean','true'].includes(input.clock))throw Error('未知时间口径。');
     if(!['male','female'].includes(input.gender))throw Error('请选择用于传统顺逆规则的参数。');
     try{zonedParts(Date.now(),input.timezone);}catch{throw Error('IANA时区无效，请选择列表中的时区或填写有效名称。');}
@@ -213,8 +214,9 @@
       const starts=[11,6,2,9,2,9,5,0,8,3];return ['长生','沐浴','冠带','临官','帝旺','衰','病','死','墓','绝','胎','养'][mod((ZHI.indexOf(p.branch)-starts[dg])*(dg%2?-1:1),12)];
     });
     // 校正前后对比：同一瞬间，民用钟表时与真太阳时分别落到的时柱
+    // 经度为空（钟表时无需出生地）时不比较，避免拿经度0°算出假的对照
     let hourCompare=null;
-    if(Number.isFinite(Number(input.longitude))){
+    if(input.longitude!==''&&input.longitude!=null&&Number.isFinite(Number(input.longitude))&&Math.abs(Number(input.longitude))<=180){
       try{
         const civilP=factsAt({...input,clock:'civil'},a,utc).pillars;
         const trueP=factsAt({...input,clock:'true'},a,utc).pillars;

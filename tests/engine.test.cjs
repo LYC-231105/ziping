@@ -14,6 +14,8 @@ for(const [date,time,dayBoundary,ziStem,day,hour]of [
 test('输入核验','非法公历日期',()=>assert.throws(()=>calc({date:'2023-02-29'})));
 test('输入核验','空时间',()=>assert.throws(()=>calc({time:''})));
 test('输入核验','太阳时缺经度',()=>assert.throws(()=>calc({clock:'true',longitude:''})));
+test('默认口径','钟表时不填经度也能起盘',()=>{const c=calc({longitude:'',place:''});assert.ok(c.pillars.every(Boolean));assert.equal(c.solar,null);assert.equal(c.hourCompare,null);});
+test('默认口径','缺省 clock 按北京时间钟表读数',()=>{const i={...base};delete i.clock;const a=Z.calculate(i),b=calc({clock:'civil'});assert.deepEqual(a.pillars,b.pillars);assert.equal(a.input.clock,'civil');});
 test('输入核验','非法时区',()=>assert.throws(()=>calc({timezone:'China/Unknown'})));
 test('输入核验','农历日期往返',()=>{const c=calc(),n=calc({calendar:'lunar',date:'2005-11-23'});assert.deepEqual(n.pillars,c.pillars);});
 test('输入核验','农历闰月往返',()=>{const expected=calc({date:'2023-03-25',time:'12:00'});assert.deepEqual(calc({calendar:'lunar',date:'2023-02-04',leap:true,time:'12:00'}).pillars,expected.pillars);});
