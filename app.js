@@ -94,12 +94,23 @@ function toast(s){$('#toast').textContent=s;$('#toast').classList.add('visible')
    const from=hit.coordsFrom?` · 坐标取自${esc(hit.coordsFrom)}`:'';
    return `<div class="place-hit ok"><b>已匹配：${esc(hit.name||hit.matchedBy)}</b><span>东经 ${hit.lon.toFixed(4)}° ／ 北纬 ${hit.lat.toFixed(4)}° · ${esc(hit.tz)} · ${esc(hit.levelText)}${hit.geo?from:` · ${esc(hit.matchedBy)}`}</span>${warn}</div>`;
  }
+  /* 触屏上原生日期选择器只能按月翻，跳到目标年份要连点几十次。
+    这里给年、月各一个下拉，选完直接写回日期框；只在粗指针设备显示，桌面不重复。 */
+ function dateQuickHTML(i){
+   const m=/^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(String(i.date||'').trim());
+   const y=m?Number(m[1]):0, mo=m?Number(m[2]):0;
+   let years='<option value="">年</option>';
+   for(let n=1901;n<=2099;n++)years+=`<option value="${n}"${n===y?' selected':''}>${n}</option>`;
+   let months='<option value="">月</option>';
+   for(let n=1;n<=12;n++)months+=`<option value="${n}"${n===mo?' selected':''}>${n} 月</option>`;
+   return `<div class="date-quick"><label>年<select name="quickYear" data-date-part="year" aria-label="快速选择年份">${years}</select></label><label>月<select name="quickMonth" data-date-part="month" aria-label="快速选择月份">${months}</select></label></div>`;
+ }
  function formHTML(){const i=state.draft;
    return `<div class="input-pane"><section class="card input-card"><div class="card-head"><h2 class="card-title">出生信息</h2><span class="card-kicker">建立一张命盘</span></div><form id="birth-form" class="form-body" novalidate>
    ${state.error?`<div class="error-box" role="alert">${esc(state.error)}</div>`:''}
    ${field('命盘称呼',`<input name="name" aria-label="命盘称呼" value="${esc(i.name)}" maxlength="30" placeholder="为这张命盘取个名字">`,'可不填')}
    ${field('传统男女参数',`<div class="segmented"><button type="button" data-gender="male" class="${i.gender==='male'?'selected':''}" aria-pressed="${i.gender==='male'}">男 · 乾造</button><button type="button" data-gender="female" class="${i.gender==='female'?'selected':''}" aria-pressed="${i.gender==='female'}">女 · 坤造</button></div>`)}
-   ${field('出生日期',`<div class="segmented" style="margin-bottom:9px"><button type="button" data-calendar="solar" class="${i.calendar==='solar'?'selected':''}" aria-pressed="${i.calendar==='solar'}">公历</button><button type="button" data-calendar="lunar" class="${i.calendar==='lunar'?'selected':''}" aria-pressed="${i.calendar==='lunar'}">农历</button></div><input name="date" aria-label="出生日期" type="${i.calendar==='lunar'?'text':'date'}" value="${esc(i.date)}" min="1901-01-01" max="2099-12-31" placeholder="YYYY-MM-DD" required>${i.calendar==='lunar'?`<span class="check-label"><input type="checkbox" name="leap" ${checked(i.leap)}>该月为闰月</span>`:''}`)}
+   ${field('出生日期',`<div class="segmented" style="margin-bottom:9px"><button type="button" data-calendar="solar" class="${i.calendar==='solar'?'selected':''}" aria-pressed="${i.calendar==='solar'}">公历</button><button type="button" data-calendar="lunar" class="${i.calendar==='lunar'?'selected':''}" aria-pressed="${i.calendar==='lunar'}">农历</button></div>${dateQuickHTML(i)}<input name="date" aria-label="出生日期" type="${i.calendar==='lunar'?'text':'date'}" value="${esc(i.date)}" min="1901-01-01" max="2099-12-31" placeholder="YYYY-MM-DD" required>${i.calendar==='lunar'?`<span class="check-label"><input type="checkbox" name="leap" ${checked(i.leap)}>该月为闰月</span>`:''}`)}
    ${field('出生时间',`<input name="time" aria-label="出生时间" type="time" step="60" value="${esc(i.time)}" ${i.unknownTime?'disabled':''}><span class="check-label"><input type="checkbox" name="unknownTime" ${checked(i.unknownTime)}>出生时刻不详：只排年、月、日三柱，并保留候选时柱</span>`,'记录到分钟')}
    <div class="field"><span class="field-label">出生地点<small>省 → 市 → 区县，自动取经度</small></span><div id="geo-wrap">${geoHTML(i)}</div><div id="place-hit-box">${placeMatchHTML(i)}</div><input type="hidden" name="place" value="${esc(i.place)}"></div>
    ${field('排盘时间口径',`<div class="segmented"><button type="button" data-clock="true" class="${i.clock==='true'?'selected':''}" aria-pressed="${i.clock==='true'}">真太阳时</button><button type="button" data-clock="mean" class="${i.clock==='mean'?'selected':''}" aria-pressed="${i.clock==='mean'}">平太阳时</button><button type="button" data-clock="civil" class="${i.clock==='civil'?'selected':''}" aria-pressed="${i.clock==='civil'}">钟表时</button></div><p class="micro-note">真太阳时＝钟表时＋（出生地经度−时区标准经线）×4分钟＋均时差。子平以太阳实际位置定时辰，默认启用；想对照原钟表读数时可切到「钟表时」。</p>`)}
@@ -880,6 +891,26 @@ function dialog(title,html){$('#dialog-title').textContent=title;$('#dialog-body
  });
  document.addEventListener('change',async e=>{
    if(e.target.closest('#birth-form')){
+     // 年月快选：写回日期框，再走下面原有的 date 分支（重算、同步草稿都在那里）
+     if(e.target.dataset.datePart){
+       const f=$('#birth-form');
+       if(f&&f.elements.date){
+         const cur=String(f.elements.date.value||'');
+         const m=/^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(cur);
+         const year=Number(f.elements.quickYear.value)||(m?Number(m[1]):0);
+         const month=Number(f.elements.quickMonth.value)||(m?Number(m[2]):0);
+         const day=m?Number(m[3]):1;
+         // 只选了年、原先又没有日期时，先落在 1 月 1 日，避免下拉变了日期框还空着
+         if(year){
+           const mo=month||1;
+           const dim=new Date(Date.UTC(year,mo,0)).getUTCDate();  // 2月、闰年都对
+           const val=`${year}-${String(mo).padStart(2,'0')}-${String(Math.min(day,dim)).padStart(2,'0')}`;
+           f.elements.date.value=val;
+           f.elements.date.dispatchEvent(new Event('change',{bubbles:true}));
+         }
+       }
+       return;
+     }
      const isPlace=e.target.dataset.geo||e.target.name==='placeOther';
      const i=getForm();
      if(isPlace&&i.placeHit&&i.placeHit.found){i.timezone=i.placeHit.tz;i.longitude=i.placeHit.lon;}
@@ -912,6 +943,14 @@ function dialog(title,html){$('#dialog-title').textContent=title;$('#dialog-body
      }
      else if(e.target.name==='dayBoundary'){state.draft=getForm();render();}
      else if(e.target.closest('#birth-form')&&/^(date|time|timezone|longitude|timeUncertainty)$/.test(e.target.name||'')){
+       // 用原生选择器改了日期时，把年月快选拉回同一个值，免得两处显示不一致
+       if(e.target.name==='date'){
+         const f=$('#birth-form'),m=/^(\d{4})-(\d{1,2})/.exec(String(e.target.value||''));
+         if(f&&f.elements.quickYear&&f.elements.quickMonth){
+           f.elements.quickYear.value=m?String(Number(m[1])):'';
+           f.elements.quickMonth.value=m?String(Number(m[2])):'';
+         }
+       }
        const i3=getForm();state.draft=i3;
        if(state.chart&&calc(i3)){const box=$('#chart-results');if(box)box.innerHTML=chartResultsHTML();}
      }
@@ -1267,7 +1306,7 @@ function eightHTML(){
 function analysisHTML(){
   const c=state.chart;if(!c||c.unknownTime||c.uncertain)return head('八字详批','先有可核对的命盘，再展开条件分析。','READING · 结构详析')+`<div class="card empty"><h3>${c?.unknownTime?'时刻未知，暂不生成唯一详批':c?.uncertain?'时间范围跨过干支边界，暂不生成唯一详批':'请先建立命盘'}</h3><p>先处理时间与候选，再阅读身强身弱、人生议题、八步大运和流年。</p><a class="button primary" href="#chart">返回排盘 →</a></div>`;
   const sections=reportSections(c),lucks=R.eightLuck(c),strength=R.strength(c),vd=strengthVerdict(c),says=sectionSays(c);
-  return head('八字详批','先读原局，再按八步大运与立春流年展开：每项都有事实、传统条件和待核事项。','READING · 八运逐年',btn('↓ 导出完整详批','export-report')+btn('▧ 打印报告','print')+'<a class="button" href="#flow">☰ 批盘流程</a><a class="button" href="#eight">☰ 八步解盘</a><a class="button ai-jump" href="#ai">✦ AI 批盘</a>')+`<div class="analysis-layout"><aside class="card report-toc"><h3>本盘阅读目录</h3><a href="#ai" class="toc-ai"><strong>✦ AI 批盘 · 单独一页问它</strong></a><a href="#analysis" data-scroll="report-conclusion"><strong>结论摘要 · 先看判断</strong></a><a href="#analysis" data-scroll="report-gates"><strong>过三关 · 验一验</strong></a>${sections.map((s,i)=>`<a href="#analysis" data-scroll="${s.id}">${String(i+1).padStart(2,'0')} ${esc(s.title.split('：')[0])}</a>`).join('')}<a href="#analysis" data-scroll="eight-luck"><strong>八步大运 · 逐年详读</strong></a>${lucks.map(l=>`<a href="#analysis" data-luck-report="${l.number}">第${l.number}运 ${l.pillar} · ${l.year}起</a>`).join('')}<small>固定计算与原创条件说明。未连接外部模型，未认证复杂格局或预测准确率。</small></aside><div class="report">${window.ZipingAI?window.ZipingAI.entryHTML():""}${conclusionHTML(c)}<section class="card report-banner"><div class="eyebrow">PERSONAL READING · V0.9.22</div><h2>${esc(c.input.name)} · ${c.input.gender==='male'?'男命 / 乾造':'女命 / 坤造'}详读</h2><p>${c.pillars.join('　')}<br>${esc(c.input.place)} · ${esc(c.input.timezone)} · ${clockName(c)}</p><div class="insight-grid"><div class="insight"><small>日主</small><strong>${c.dayMaster} · ${Z.polar(c.dayMaster)}${Z.element(c.dayMaster)}</strong></div><div class="insight"><small>普通扶抑工作判断</small><strong>${esc(vd.scoreSide)} · ${vd.score} 分</strong><em class="insight-sub">规则初筛：${esc(vd.ruleLabel)}${vd.conflict?' · 与分数相反':vd.undecided?' · 未定论':''}</em></div><div class="insight"><small>研读范围</small><strong>8步大运 · ${lucks.reduce((n,l)=>n+l.years.length,0)}个流年分段</strong></div></div><p class="micro-note">逐年条目含交运前后的部分立春年；同一年在两步运各显示其有效窗口。传统解释不是已核实人生事实。</p></section>${warningHTML(c)}${sections.map((s,i)=>reportCard(s,i,says)).join('')}${threeGatesHTML(c)}${eightLuckHTML(c,lucks)}<div class="analysis-cta"><div><h3>看到判断，也能复核为什么</h3><p>基础总表、旺衰四栏、婚姻事业财富健康六亲和应期专题均可单独学习。</p></div><a class="button primary" href="#learn/basics">打开基础与旺衰工具 →</a></div></div></div>`;
+  return head('八字详批','先读原局，再按八步大运与立春流年展开：每项都有事实、传统条件和待核事项。','READING · 八运逐年',btn('↓ 导出完整详批','export-report')+btn('▧ 打印报告','print')+'<a class="button" href="#flow">☰ 批盘流程</a><a class="button" href="#eight">☰ 八步解盘</a><a class="button ai-jump" href="#ai">✦ AI 批盘</a>')+`<div class="analysis-layout"><aside class="card report-toc"><h3>本盘阅读目录</h3><a href="#ai" class="toc-ai"><strong>✦ AI 批盘 · 单独一页问它</strong></a><a href="#analysis" data-scroll="report-conclusion"><strong>结论摘要 · 先看判断</strong></a><a href="#analysis" data-scroll="report-gates"><strong>过三关 · 验一验</strong></a>${sections.map((s,i)=>`<a href="#analysis" data-scroll="${s.id}">${String(i+1).padStart(2,'0')} ${esc(s.title.split('：')[0])}</a>`).join('')}<a href="#analysis" data-scroll="eight-luck"><strong>八步大运 · 逐年详读</strong></a>${lucks.map(l=>`<a href="#analysis" data-luck-report="${l.number}">第${l.number}运 ${l.pillar} · ${l.year}起</a>`).join('')}<small>固定计算与原创条件说明。未连接外部模型，未认证复杂格局或预测准确率。</small></aside><div class="report">${window.ZipingAI?window.ZipingAI.entryHTML():""}${conclusionHTML(c)}<section class="card report-banner"><div class="eyebrow">PERSONAL READING · V0.9.23</div><h2>${esc(c.input.name)} · ${c.input.gender==='male'?'男命 / 乾造':'女命 / 坤造'}详读</h2><p>${c.pillars.join('　')}<br>${esc(c.input.place)} · ${esc(c.input.timezone)} · ${clockName(c)}</p><div class="insight-grid"><div class="insight"><small>日主</small><strong>${c.dayMaster} · ${Z.polar(c.dayMaster)}${Z.element(c.dayMaster)}</strong></div><div class="insight"><small>普通扶抑工作判断</small><strong>${esc(vd.scoreSide)} · ${vd.score} 分</strong><em class="insight-sub">规则初筛：${esc(vd.ruleLabel)}${vd.conflict?' · 与分数相反':vd.undecided?' · 未定论':''}</em></div><div class="insight"><small>研读范围</small><strong>8步大运 · ${lucks.reduce((n,l)=>n+l.years.length,0)}个流年分段</strong></div></div><p class="micro-note">逐年条目含交运前后的部分立春年；同一年在两步运各显示其有效窗口。传统解释不是已核实人生事实。</p></section>${warningHTML(c)}${sections.map((s,i)=>reportCard(s,i,says)).join('')}${threeGatesHTML(c)}${eightLuckHTML(c,lucks)}<div class="analysis-cta"><div><h3>看到判断，也能复核为什么</h3><p>基础总表、旺衰四栏、婚姻事业财富健康六亲和应期专题均可单独学习。</p></div><a class="button primary" href="#learn/basics">打开基础与旺衰工具 →</a></div></div></div>`;
  }
  function noteParagraphs(n){return [['结构与根气',n.structure],['婚姻与关系',n.marriage],['事业与学习',n.career],['财运与财富层级',n.wealth],['健康',n.health],['子女与照顾责任',n.children],['父母与家庭支持',n.parents],['兄弟姐妹与同辈',n.siblings]].map(([t,p])=>`<div class="year-topic"><h4>${t}</h4><p>${esc(p)}</p></div>`).join('');}
  function eightLuckHTML(c,lucks){
