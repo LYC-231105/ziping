@@ -574,6 +574,17 @@ const server = http.createServer(async (req, res) => {
     /^\/vendor\/(lunar.js|lunar.LICENSE)$/.test(pathname);
   if (!allowed) return send(res, 404, { error: '未提供此文件。' });
   const filename = path.join(ROOT, pathname);
+  /* 预览面板把页面放进 iframe，而 frame-ancestors 'none' 会让它白屏。
+     只在「本机/局域网地址访问」时放开内嵌；公网域名（正式发布）仍保持 'none'，
+     生产行为一个字都没变。 */
+  const host = String(req.headers.host || '');
+  const localAccess =
+    /^(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/i.test(host) ||
+    /^(10\.\d{1,3}|192\.168|172\.(1[6-9]|2\d|3[01]))\.\d{1,3}\.\d{1,3}(:\d+)?$/.test(host) ||
+    /^\[::1\](:\d+)?$/i.test(host);
+  const CSP_BASE =
+    "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'";
+  const csp = localAccess ? `${CSP_BASE}` : `${CSP_BASE}; frame-ancestors 'none'`;
   fs.readFile(filename, (err, data) => {
     if (err) return send(res, 404, { error: '文件不存在。' });
     res.writeHead(200, {
@@ -581,8 +592,7 @@ const server = http.createServer(async (req, res) => {
       'Cache-Control': 'no-store',
       'X-Content-Type-Options': 'nosniff',
       'Referrer-Policy': 'no-referrer',
-      'Content-Security-Policy':
-        "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'",
+      'Content-Security-Policy': csp,
     });
     res.end(req.method === 'HEAD' ? undefined : data);
   });
